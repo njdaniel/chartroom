@@ -65,10 +65,12 @@ type DrawingRemoved struct {
 }
 
 // DrawingRestored puts a removed drawing back, by undoing an erase or
-// redoing the action that added it.
+// redoing the action that added it. It carries the whole drawing, so a
+// client that never saw it, or a reader of the log alone, can draw it.
 type DrawingRestored struct {
-	DrawingID string `json:"drawing_id"`
-	Cause     string `json:"cause"`
+	DrawingID string  `json:"drawing_id"`
+	Cause     string  `json:"cause"`
+	Drawing   Drawing `json:"drawing"`
 }
 
 // Drawing is a drawing on the table, or in the removed set.
@@ -201,6 +203,9 @@ func (s *State) applyDrawingRestored(e eventlog.Event, d DrawingRestored) error 
 	dr, ok := s.Removed[d.DrawingID]
 	if !ok {
 		return fmt.Errorf("%w: restore of drawing %q, which is not removed", ErrInconsistent, d.DrawingID)
+	}
+	if d.Drawing.ID != d.DrawingID || d.Drawing.Order != dr.Order || d.Drawing.Seat != dr.Seat {
+		return fmt.Errorf("%w: restore of drawing %q carries drawing %q", ErrInconsistent, d.DrawingID, d.Drawing.ID)
 	}
 	var move func()
 	switch d.Cause {

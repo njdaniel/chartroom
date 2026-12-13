@@ -93,6 +93,19 @@ export interface DiceTerm {
   results: number[];
 }
 
+export interface Drawing {
+  id: string;
+  seat: SeatID;
+  order: number;
+  kind: string;
+  points: number[][];
+  color: string;
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+}
+
 export interface DrawingAdded {
   drawing_id: string;
   kind: string;
@@ -119,6 +132,7 @@ export interface DrawingRemoved {
 export interface DrawingRestored {
   drawing_id: string;
   cause: string;
+  drawing: Drawing;
 }
 
 export type DrawingUndo = Record<string, never>;

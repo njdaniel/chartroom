@@ -67,7 +67,7 @@ func (d *drawTable) remove(seat eventlog.SeatID, id, cause string) {
 
 func (d *drawTable) restore(seat eventlog.SeatID, id, cause string) {
 	d.t.Helper()
-	d.apply(seat, TypeDrawingRestored, DrawingRestored{DrawingID: id, Cause: cause})
+	d.apply(seat, TypeDrawingRestored, DrawingRestored{DrawingID: id, Cause: cause, Drawing: d.s.Removed[id]})
 }
 
 // onTable returns the ids on the table in draw order.
@@ -220,9 +220,14 @@ func TestDrawingEventsRejectInconsistency(t *testing.T) {
 
 	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseUndo}) // on the table
 	d.remove("seat_a", "d_1", CauseErase)
-	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseRedo}) // top of undo, not redo
-	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseErase})
-	d.refuse("seat_a", TypeDrawingAdded, DrawingAdded{DrawingID: "d_1", Cause: CauseDraw, Shape: pen}) // still in the removed set
+	kept := d.s.Removed["d_1"]
+	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseRedo, Drawing: kept}) // top of undo, not redo
+	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseErase, Drawing: kept})
+	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseUndo}) // no drawing
+	other := kept
+	other.Order++
+	d.refuse("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_1", Cause: CauseUndo, Drawing: other}) // not the one removed
+	d.refuse("seat_a", TypeDrawingAdded, DrawingAdded{DrawingID: "d_1", Cause: CauseDraw, Shape: pen})           // still in the removed set
 }
 
 func TestDrawingHistorySurvivesRefold(t *testing.T) {
@@ -236,7 +241,7 @@ func TestDrawingHistorySurvivesRefold(t *testing.T) {
 	record("seat_a", TypeDrawingAdded, DrawingAdded{DrawingID: "d_1", Cause: CauseDraw, Shape: pen})
 	record("seat_b", TypeDrawingAdded, DrawingAdded{DrawingID: "d_2", Cause: CauseDraw, Shape: pen})
 	record("seat_a", TypeDrawingRemoved, DrawingRemoved{DrawingID: "d_2", Cause: CauseErase})
-	record("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_2", Cause: CauseUndo})
+	record("seat_a", TypeDrawingRestored, DrawingRestored{DrawingID: "d_2", Cause: CauseUndo, Drawing: d.s.Removed["d_2"]})
 
 	// Fold the same log again from scratch, as a restarted server does.
 	again := newDrawTable(t)
