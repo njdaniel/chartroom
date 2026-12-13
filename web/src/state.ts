@@ -54,6 +54,12 @@ export function applyEvent(state: State, e: KnownEvent): State {
     case "dice.rolled":
       s.rolls = [...s.rolls, { seq: e.seq, seat: e.seat ?? "", ...e.data }];
       break;
+    case "drawing.added":
+    case "drawing.removed":
+    case "drawing.restored":
+      // Drawings join the client's state with the visibility work (#29) and
+      // are drawn from #30. Until then the client ignores them.
+      break;
     default: {
       // A compile error here means EventData has a type this switch misses.
       const unhandled: never = e;

@@ -119,6 +119,10 @@ var EventData = map[string]any{
 	table.TypeTokenMoved:   table.TokenMoved{},
 	table.TypeTokenRemoved: table.TokenRemoved{},
 	table.TypeDiceRolled:   table.DiceRolled{},
+
+	table.TypeDrawingAdded:    table.DrawingAdded{},
+	table.TypeDrawingRemoved:  table.DrawingRemoved{},
+	table.TypeDrawingRestored: table.DrawingRestored{},
 }
 
 // ClientMessages and ServerMessages list every frame type by its "type"

@@ -84,6 +84,28 @@ export interface DiceTerm {
   results: number[];
 }
 
+export interface DrawingAdded {
+  drawing_id: string;
+  kind: string;
+  points: number[][];
+  color: string;
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+  cause: string;
+}
+
+export interface DrawingRemoved {
+  drawing_id: string;
+  cause: string;
+}
+
+export interface DrawingRestored {
+  drawing_id: string;
+  cause: string;
+}
+
 export interface ErrorMessage {
   type: "error";
   code: string;
@@ -274,6 +296,9 @@ export interface IntentData {
 /** Data for each event type a client receives. */
 export interface EventData {
   "dice.rolled": DiceRolled;
+  "drawing.added": DrawingAdded;
+  "drawing.removed": DrawingRemoved;
+  "drawing.restored": DrawingRestored;
   "map.loaded": MapLoaded;
   "seat.joined": SeatJoined;
   "token.moved": TokenMoved;
