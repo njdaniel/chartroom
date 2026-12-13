@@ -40,7 +40,7 @@ class MemoryStorage implements KeyValue {
 }
 
 const seat = { id: "seat_1", display_name: "Nick", role: "gm" };
-const state: State = { session: "s_1", seq: 2, name: "Friday game", seats: { seat_1: seat }, map: null, tokens: {}, rolls: [] };
+const state: State = { session: "s_1", seq: 2, name: "Friday game", seats: { seat_1: seat }, map: null, tokens: {}, rolls: [], drawings: [] };
 const welcome = (token = "tok_1", st: State = state) => ({ type: "welcome", protocol: 1, seat, seat_token: token, state: st, seq: st.seq });
 const placedEvent = {
   type: "event",

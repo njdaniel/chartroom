@@ -42,7 +42,8 @@ type Welcome struct {
 }
 
 // State is a session's table as one seat may see it. It is table.State with
-// the secrets left out: there is no field for the dice seed at all.
+// the secrets left out: there is no field for the dice seed, for removed
+// drawings, or for anyone's undo history (ADR-007).
 type State struct {
 	Session string                         `json:"session"`
 	Seq     int64                          `json:"seq"`
@@ -51,6 +52,8 @@ type State struct {
 	Map     *table.MapLoaded               `json:"map"`
 	Tokens  map[string]table.Token         `json:"tokens"`
 	Rolls   []table.Roll                   `json:"rolls"`
+	// Drawings are the drawings on the table, in draw order.
+	Drawings []table.Drawing `json:"drawings"`
 }
 
 // Ack says an intent was applied, and which events it produced. It comes

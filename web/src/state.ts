@@ -2,7 +2,7 @@
 // in as it arrives. It mirrors the server's fold (internal/table), but only
 // for display: the server has already checked every event.
 
-import type { KnownEvent, State } from "./protocol";
+import type { Drawing, KnownEvent, State } from "./protocol";
 
 /**
  * Returns state with e applied. state is not changed. Events at or before
@@ -54,11 +54,21 @@ export function applyEvent(state: State, e: KnownEvent): State {
     case "dice.rolled":
       s.rolls = [...s.rolls, { seq: e.seq, seat: e.seat ?? "", ...e.data }];
       break;
-    case "drawing.added":
+    case "drawing.added": {
+      // The event's own seq is the drawing's place in draw order (ADR-007).
+      const d = e.data;
+      const drawing: Drawing = { id: d.drawing_id, seat: e.seat ?? "", order: e.seq, kind: d.kind, points: d.points, color: d.color, width_in: d.width_in };
+      if (d.fill !== undefined) drawing.fill = d.fill;
+      if (d.text !== undefined) drawing.text = d.text;
+      if (d.size_in !== undefined) drawing.size_in = d.size_in;
+      s.drawings = inOrder([...s.drawings, drawing]);
+      break;
+    }
     case "drawing.removed":
+      s.drawings = s.drawings.filter((d) => d.id !== e.data.drawing_id);
+      break;
     case "drawing.restored":
-      // Drawings join the client's state with the visibility work (#29) and
-      // are drawn from #30. Until then the client ignores them.
+      s.drawings = inOrder([...s.drawings.filter((d) => d.id !== e.data.drawing_id), e.data.drawing]);
       break;
     default: {
       // A compile error here means EventData has a type this switch misses.
@@ -67,4 +77,9 @@ export function applyEvent(state: State, e: KnownEvent): State {
     }
   }
   return s;
+}
+
+/** Sorts drawings into draw order: a restored drawing goes back in its place. */
+function inOrder(drawings: Drawing[]): Drawing[] {
+  return drawings.sort((a, b) => a.order - b.order);
 }

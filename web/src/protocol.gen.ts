@@ -263,6 +263,7 @@ export interface State {
   map: MapLoaded | null;
   tokens: Record<string, Token>;
   rolls: Roll[];
+  drawings: Drawing[];
 }
 
 export interface Token {
