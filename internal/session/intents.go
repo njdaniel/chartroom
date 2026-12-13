@@ -287,7 +287,7 @@ func (l *loop) planUndo(seat eventlog.SeatID) ([]eventlog.Draft, error) {
 	if e.Act == table.ActAdd {
 		return one(table.TypeDrawingRemoved, table.DrawingRemoved{DrawingID: e.DrawingID, Cause: table.CauseUndo}), nil
 	}
-	return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseUndo}), nil
+	return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseUndo, Drawing: l.st.Removed[e.DrawingID]}), nil
 }
 
 // planRedo repeats seat's most recently undone drawing action.
@@ -297,7 +297,7 @@ func (l *loop) planRedo(seat eventlog.SeatID) ([]eventlog.Draft, error) {
 		return nil, reject(protocol.CodeNothingToRedo, "you have nothing to redo")
 	}
 	if e.Act == table.ActAdd {
-		return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseRedo}), nil
+		return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseRedo, Drawing: l.st.Removed[e.DrawingID]}), nil
 	}
 	return one(table.TypeDrawingRemoved, table.DrawingRemoved{DrawingID: e.DrawingID, Cause: table.CauseRedo}), nil
 }

@@ -94,7 +94,7 @@ func TestEraseUndoRedo(t *testing.T) {
 		t.Fatalf("undo made %s %+v", e.Type, got)
 	}
 	e = d.do(d.a, protocol.KindDrawingRedo, protocol.DrawingRedo{})
-	if got := data[table.DrawingRestored](t, e); e.Type != table.TypeDrawingRestored || got != (table.DrawingRestored{DrawingID: second, Cause: table.CauseRedo}) {
+	if got := data[table.DrawingRestored](t, e); e.Type != table.TypeDrawingRestored || got.DrawingID != second || got.Cause != table.CauseRedo || got.Drawing.ID != second || len(got.Drawing.Points) != 2 {
 		t.Fatalf("redo made %s %+v", e.Type, got)
 	}
 
@@ -105,7 +105,7 @@ func TestEraseUndoRedo(t *testing.T) {
 		t.Fatalf("erase made %+v", got)
 	}
 	e = d.do(d.b, protocol.KindDrawingUndo, protocol.DrawingUndo{})
-	if got := data[table.DrawingRestored](t, e); got != (table.DrawingRestored{DrawingID: first, Cause: table.CauseUndo}) {
+	if got := data[table.DrawingRestored](t, e); got.DrawingID != first || got.Cause != table.CauseUndo || got.Drawing.Seat != d.a {
 		t.Fatalf("b's undo made %+v", got)
 	}
 	e = d.do(d.a, protocol.KindDrawingUndo, protocol.DrawingUndo{})
