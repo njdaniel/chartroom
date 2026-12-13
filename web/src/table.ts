@@ -7,6 +7,7 @@ import { fit, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from "./
 import type { Outcome } from "./connection";
 import type { Grid, MapLoaded, Pose, State, Token } from "./protocol";
 import { distanceIn, formatInches } from "./ruler";
+import { surfaceOf } from "./surface";
 
 export interface TableOptions {
   /** Asks the server to move a token. The ghost stays until it settles. */
@@ -16,6 +17,7 @@ export interface TableOptions {
 }
 
 const background = 0x1d2023;
+const tableColor = 0x2a2e33; // the plain table shown before a map is loaded
 const lineColor = 0xe8e6e3;
 const rulerColor = 0xffc94d;
 const detail = 100; // token bodies are drawn at this many units per inch
@@ -32,7 +34,10 @@ export class TableView {
   private readonly rulerLabel = new Text({ text: "", style: { fontSize: 14, fill: rulerColor, fontWeight: "bold" } });
 
   private camera: Camera = { x: 40, y: 40, scale: 40 };
-  private fitted = false;
+  // What the camera was last fitted to: "" before the first state, "empty"
+  // for the plain table, or a map asset. The view refits once when the first
+  // map replaces the plain table, and otherwise leaves the camera alone.
+  private fittedTo = "";
   private state: State | null = null;
   private mapAsset = "";
   private textures = new Map<string, Promise<Texture>>();
@@ -83,16 +88,16 @@ export class TableView {
   /** Shows state. Called after the welcome and after every event. */
   setState(state: State): void {
     this.state = state;
-    if (!this.fitted && state.map) {
-      this.setCamera(fit(state.map.width_in, state.map.height_in, this.app.screen));
-      this.fitted = true;
+    const target = state.map ? state.map.asset : "empty";
+    if (this.fittedTo === "" || (this.fittedTo === "empty" && target !== "empty")) {
+      this.recenter();
+      this.fittedTo = target;
     }
     this.drawMap(state.map);
     this.drawTokens(state.tokens);
     this.layoutOverlay();
   }
 
-  /** Fits the camera to the map, or to the tokens if there is no map. */
   /** Highlights a token, or none. */
   setSelected(tokenId: string | null): void {
     this.selected = tokenId;
@@ -111,9 +116,10 @@ export class TableView {
     return toWorld(this.camera, { x: this.app.screen.width / 2, y: this.app.screen.height / 2 });
   }
 
+  /** Fits the camera to the map, or to the plain table if there is no map. */
   recenter(): void {
-    const s = this.state;
-    if (s?.map) this.setCamera(fit(s.map.width_in, s.map.height_in, this.app.screen));
+    const surface = surfaceOf(this.state?.map ?? null);
+    this.setCamera(fit(surface.widthIn, surface.heightIn, this.app.screen));
   }
 
   private setCamera(c: Camera): void {
@@ -143,11 +149,11 @@ export class TableView {
       }
     }
     this.gridLayer.clear();
-    if (map) {
-      // The map's edge, so an image that has not loaded yet still shows where the table is.
-      this.gridLayer.rect(0, 0, map.width_in, map.height_in).stroke({ width: 0.04, color: lineColor, alpha: 0.5 });
-      if (map.grid) drawGrid(this.gridLayer, map.grid, map.width_in, map.height_in);
-    }
+    const surface = surfaceOf(map);
+    if (surface.empty) this.gridLayer.rect(0, 0, surface.widthIn, surface.heightIn).fill(tableColor);
+    // The edge, so a map image that has not loaded yet still shows where the table is.
+    this.gridLayer.rect(0, 0, surface.widthIn, surface.heightIn).stroke({ width: 0.04, color: lineColor, alpha: 0.5 });
+    if (surface.grid) drawGrid(this.gridLayer, surface.grid, surface.widthIn, surface.heightIn);
   }
 
   private drawTokens(tokens: Record<string, Token>): void {
