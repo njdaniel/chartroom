@@ -109,8 +109,7 @@ export interface DrawingErase {
   drawing_id: string;
 }
 
-export interface DrawingRedo {
-}
+export type DrawingRedo = Record<string, never>;
 
 export interface DrawingRemoved {
   drawing_id: string;
@@ -122,8 +121,7 @@ export interface DrawingRestored {
   cause: string;
 }
 
-export interface DrawingUndo {
-}
+export type DrawingUndo = Record<string, never>;
 
 export interface ErrorMessage {
   type: "error";
