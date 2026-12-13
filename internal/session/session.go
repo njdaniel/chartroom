@@ -327,7 +327,7 @@ func (l *loop) submit(ctx context.Context, seat eventlog.SeatID, in protocol.Int
 		}
 		return nil, reject(protocol.CodeForbidden, "%v", err)
 	}
-	drafts, err := l.plan(in)
+	drafts, err := l.plan(seat, in)
 	if err != nil {
 		return nil, err
 	}
