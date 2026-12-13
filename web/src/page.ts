@@ -5,7 +5,7 @@ import { Connection, type KeyValue, type Status } from "./connection";
 import { h, nameKey, storage } from "./dom";
 import { Panel } from "./panel";
 import type { IntentData, Seat, State } from "./protocol";
-import { TableView } from "./table";
+import { TableView, type Tool } from "./table";
 
 export async function showTable(root: HTMLElement, session: string): Promise<void> {
   const store: KeyValue = storage() ?? memoryStore();
@@ -17,6 +17,19 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
   const title = h("strong", {}, "");
   const rulerButton = h("button", { type: "button", "aria-pressed": "false", title: "Measure (or hold Shift and drag)" }, "Ruler");
   const fitButton = h("button", { type: "button", title: "Fit the table to the window" }, "Fit");
+  const toolButtons: Record<Tool, HTMLButtonElement> = {
+    move: h("button", { type: "button", "aria-pressed": "true", title: "Move tokens and pan (M)" }, "Move"),
+    pen: h("button", { type: "button", "aria-pressed": "false", title: "Draw freehand (P)" }, "Pen"),
+  };
+  const penColor = h("input", { type: "color", value: "#ffcc4d", "aria-label": "Drawing colour", title: "Drawing colour" });
+  const penWidth = h(
+    "select",
+    { "aria-label": "Line width", title: "Line width" },
+    h("option", { value: "0.05" }, "Thin"),
+    h("option", { value: "0.1", selected: "" }, "Medium"),
+    h("option", { value: "0.25" }, "Thick"),
+  );
+  const drawTools = h("span", { class: "draw-tools", role: "group", "aria-label": "Drawing" }, toolButtons.move, toolButtons.pen, penColor, penWidth);
   const stage = h("div", { class: "stage" });
   const notice = h("div", { class: "notice", role: "status" });
   const sidebar = h("aside", { class: "panel" });
@@ -25,7 +38,7 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     h(
       "div",
       { class: "table-page" },
-      h("header", { class: "toolbar" }, h("a", { href: "/" }, "Lobby"), title, rulerButton, fitButton, who, status),
+      h("header", { class: "toolbar" }, h("a", { href: "/" }, "Lobby"), title, drawTools, rulerButton, fitButton, who, status),
       stage,
       sidebar,
       notice,
@@ -46,14 +59,31 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
       view.setSelected(tokenId);
       panel.select(tokenId);
     },
+    draw: (shape) => act("drawing.add", shape),
   });
   const panel = new Panel({ act, notify: (m) => show(notice, m), centre: () => view.viewCentre() });
   sidebar.replaceWith(panel.el);
   await view.mount(stage);
 
+  const setTool = (tool: Tool) => {
+    view.tool = tool;
+    for (const [name, button] of Object.entries(toolButtons)) button.setAttribute("aria-pressed", String(name === tool));
+    stage.dataset["tool"] = tool;
+  };
+  for (const [name, button] of Object.entries(toolButtons)) button.addEventListener("click", () => setTool(name as Tool));
+  const setPen = () => {
+    view.pen = { color: penColor.value, widthIn: Number(penWidth.value) };
+  };
+  penColor.addEventListener("input", setPen);
+  penWidth.addEventListener("change", setPen);
+  setPen();
+
   document.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
-    if (!typing && (e.key === "Delete" || e.key === "Backspace")) panel.removeSelected();
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Delete" || e.key === "Backspace") panel.removeSelected();
+    else if (e.key === "m" || e.key === "Escape") setTool("move");
+    else if (e.key === "p") setTool("pen");
   });
 
   rulerButton.addEventListener("click", () => {
