@@ -5,7 +5,7 @@
 import { Application, Container, Graphics, Sprite, Text, Texture, type FederatedPointerEvent } from "pixi.js";
 import { fit, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from "./camera";
 import type { Outcome } from "./connection";
-import { arrowHead, box, prepareStroke } from "./drawing";
+import { arrowHead, box, prepareStroke, round } from "./drawing";
 import type { Drawing, Grid, IntentData, MapLoaded, Pose, State, Token } from "./protocol";
 
 /** A new drawing, as sent to the server. */
@@ -20,15 +20,24 @@ export interface TableOptions {
   select(tokenId: string | null): void;
   /** Asks the server to add a drawing. Its ghost stays until it settles. */
   draw(shape: DrawingAdd): Promise<Outcome>;
+  /** Asks for a text note's words; null if the person cancels. */
+  askText(): Promise<string | null>;
 }
 
 /** What a drag on the table does: move tokens and pan, or draw. */
-export type Tool = "move" | "pen";
+export type Tool = "move" | "pen" | "line" | "arrow" | "rect" | "ellipse" | "text";
 
-/** The stroke style for new drawings. */
+/** Tools drawn by dragging from one point to another. */
+type TwoPointTool = "line" | "arrow" | "rect" | "ellipse";
+
+/** The style for new drawings. */
 export interface PenStyle {
   color: string; // "#rrggbb"
   widthIn: number;
+  /** Fill rectangles and ellipses with a faint wash of the colour. */
+  fill: boolean;
+  /** Text height in inches. */
+  textIn: number;
 }
 
 const background = 0x1d2023;
@@ -36,6 +45,7 @@ const tableColor = 0x2a2e33; // the plain table shown before a map is loaded
 const lineColor = 0xe8e6e3;
 const rulerColor = 0xffc94d;
 const detail = 100; // token bodies are drawn at this many units per inch
+const fillAlpha = 0.3; // filled shapes are a wash, so the map shows through
 
 export class TableView {
   private readonly app = new Application();
@@ -66,10 +76,11 @@ export class TableView {
     | { kind: "pan"; last: Point; moved: boolean }
     | { kind: "ruler"; from: Point }
     | { kind: "stroke"; raw: Point[]; ghost: Graphics }
+    | { kind: "shape"; tool: TwoPointTool; from: Point; ghost: Container | null }
     | null = null;
   rulerMode = false;
   tool: Tool = "move";
-  pen: PenStyle = { color: "#ffcc4d", widthIn: 0.1 };
+  pen: PenStyle = { color: "#ffcc4d", widthIn: 0.1, fill: false, textIn: 1 };
   private drawnKey = ""; // the drawings last drawn, so unchanged state skips a redraw
 
   constructor(private readonly opts: TableOptions) {}
@@ -88,8 +99,8 @@ export class TableView {
     stage.hitArea = this.app.screen;
     stage.on("pointerdown", (e) => this.pointerDown(e));
     stage.on("globalpointermove", (e) => this.pointerMove(e));
-    stage.on("pointerup", () => this.pointerUp());
-    stage.on("pointerupoutside", () => this.pointerUp());
+    stage.on("pointerup", (e) => this.pointerUp(e));
+    stage.on("pointerupoutside", (e) => this.pointerUp(e));
     this.app.canvas.addEventListener(
       "wheel",
       (e) => {
@@ -287,6 +298,12 @@ export class TableView {
       this.pendingLayer.addChild(ghost);
       this.drag = { kind: "stroke", raw: [p], ghost };
       this.drawStroke(this.drag.raw, ghost);
+    } else if (this.tool === "text") {
+      this.clearRuler();
+      void this.placeText(p);
+    } else if (this.tool !== "move") {
+      this.clearRuler();
+      this.drag = { kind: "shape", tool: this.tool, from: p, ghost: null };
     } else {
       this.clearRuler();
       this.drag = { kind: "pan", last: { x: e.global.x, y: e.global.y }, moved: false };
@@ -314,7 +331,58 @@ export class TableView {
         d.raw.push(toWorld(this.camera, e.global));
         this.drawStroke(d.raw, d.ghost);
         break;
+      case "shape": {
+        d.ghost?.destroy({ children: true });
+        d.ghost = shapeView(this.twoPointShape(d.tool, d.from, toWorld(this.camera, e.global)), 0.8);
+        this.pendingLayer.addChild(d.ghost);
+        break;
+      }
     }
+  }
+
+  /** A line, arrow, rectangle or ellipse from a to b, in the current style. */
+  private twoPointShape(tool: TwoPointTool, a: Point, b: Point): DrawingAdd {
+    const shape: DrawingAdd = {
+      kind: tool,
+      points: [
+        [round(a.x), round(a.y)],
+        [round(b.x), round(b.y)],
+      ],
+      color: this.pen.color,
+      width_in: this.pen.widthIn,
+    };
+    if (this.pen.fill && (tool === "rect" || tool === "ellipse")) shape.fill = this.pen.color;
+    return shape;
+  }
+
+  /** Sends a finished line, arrow, rectangle or ellipse, unless it has no size. */
+  private finishShape(tool: TwoPointTool, from: Point, ghost: Container | null, to: Point): void {
+    const shape = this.twoPointShape(tool, from, to);
+    const [a, b] = shape.points;
+    const flat = a?.[0] === b?.[0] && a?.[1] === b?.[1];
+    if (!ghost || flat) {
+      ghost?.destroy({ children: true });
+      return;
+    }
+    ghost.alpha = 0.6;
+    void this.opts.draw(shape).finally(() => ghost.destroy({ children: true }));
+  }
+
+  /** Asks for words and puts a text note with its top-left corner at p. */
+  private async placeText(p: Point): Promise<void> {
+    const words = (await this.opts.askText())?.trim();
+    if (!words) return;
+    const shape: DrawingAdd = {
+      kind: "text",
+      points: [[round(p.x), round(p.y)]],
+      color: this.pen.color,
+      width_in: this.pen.widthIn,
+      text: words,
+      size_in: this.pen.textIn,
+    };
+    const ghost = shapeView(shape, 0.6);
+    this.pendingLayer.addChild(ghost);
+    void this.opts.draw(shape).finally(() => ghost.destroy({ children: true }));
   }
 
   /** Draws a stroke in progress, in the pen's style. */
@@ -344,12 +412,16 @@ export class TableView {
     void this.opts.draw(shape).finally(() => ghost.destroy());
   }
 
-  private pointerUp(): void {
+  private pointerUp(e?: FederatedPointerEvent): void {
     const d = this.drag;
     this.drag = null;
     if (d?.kind === "pan" && !d.moved) this.opts.select(null);
     if (d?.kind === "stroke") {
       this.finishStroke(d.raw, d.ghost);
+      return;
+    }
+    if (d?.kind === "shape") {
+      this.finishShape(d.tool, d.from, d.ghost, e ? toWorld(this.camera, e.global) : d.from);
       return;
     }
     if (d?.kind !== "token") return;
@@ -405,14 +477,14 @@ function shapeView(d: DrawingAdd, alpha: number): Container {
     case "rect": {
       const r = box(a, b);
       g.rect(r.x, r.y, r.w, r.h);
-      if (d.fill) g.fill(d.fill);
+      if (d.fill) g.fill({ color: d.fill, alpha: fillAlpha });
       g.stroke(stroke);
       break;
     }
     case "ellipse": {
       const r = box(a, b);
       g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2);
-      if (d.fill) g.fill(d.fill);
+      if (d.fill) g.fill({ color: d.fill, alpha: fillAlpha });
       g.stroke(stroke);
       break;
     }

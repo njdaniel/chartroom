@@ -89,11 +89,11 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
 
 /**
  * The two back corners of an arrow's head at `head`, pointing away from
- * `tail`. The head is 4 stroke widths long, and never less than a quarter
+ * `tail`. The head is 5 stroke widths long, and never less than half an
  * inch, so thin arrows still read as arrows.
  */
 export function arrowHead(tail: Point, head: Point, widthIn: number): [Point, Point] {
-  const len = Math.max(0.25, widthIn * 4);
+  const len = Math.max(0.5, widthIn * 5);
   const angle = Math.atan2(head.y - tail.y, head.x - tail.x);
   const spread = Math.PI / 7;
   return [

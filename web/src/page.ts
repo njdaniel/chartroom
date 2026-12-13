@@ -20,7 +20,13 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
   const toolButtons: Record<Tool, HTMLButtonElement> = {
     move: h("button", { type: "button", "aria-pressed": "true", title: "Move tokens and pan (M)" }, "Move"),
     pen: h("button", { type: "button", "aria-pressed": "false", title: "Draw freehand (P)" }, "Pen"),
+    line: h("button", { type: "button", "aria-pressed": "false", title: "Straight line (L)" }, "Line"),
+    arrow: h("button", { type: "button", "aria-pressed": "false", title: "Arrow, drag from tail to head (A)" }, "Arrow"),
+    rect: h("button", { type: "button", "aria-pressed": "false", title: "Rectangle (R)" }, "Box"),
+    ellipse: h("button", { type: "button", "aria-pressed": "false", title: "Ellipse (E)" }, "Oval"),
+    text: h("button", { type: "button", "aria-pressed": "false", title: "Text note: click where it starts (T)" }, "Text"),
   };
+  const toolKeys: Record<string, Tool> = { m: "move", p: "pen", l: "line", a: "arrow", r: "rect", e: "ellipse", t: "text" };
   const penColor = h("input", { type: "color", value: "#ffcc4d", "aria-label": "Drawing colour", title: "Drawing colour" });
   const penWidth = h(
     "select",
@@ -29,7 +35,15 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     h("option", { value: "0.1", selected: "" }, "Medium"),
     h("option", { value: "0.25" }, "Thick"),
   );
-  const drawTools = h("span", { class: "draw-tools", role: "group", "aria-label": "Drawing" }, toolButtons.move, toolButtons.pen, penColor, penWidth);
+  const penFill = h("input", { type: "checkbox", "aria-label": "Fill boxes and ovals" });
+  const drawTools = h(
+    "span",
+    { class: "draw-tools", role: "group", "aria-label": "Drawing" },
+    ...Object.values(toolButtons),
+    penColor,
+    penWidth,
+    h("label", { title: "Fill boxes and ovals with a wash of the colour" }, penFill, " Fill"),
+  );
   const stage = h("div", { class: "stage" });
   const notice = h("div", { class: "notice", role: "status" });
   const sidebar = h("aside", { class: "panel" });
@@ -60,6 +74,7 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
       panel.select(tokenId);
     },
     draw: (shape) => act("drawing.add", shape),
+    askText: () => Promise.resolve(window.prompt("Text for the note (up to 500 characters)")),
   });
   const panel = new Panel({ act, notify: (m) => show(notice, m), centre: () => view.viewCentre() });
   sidebar.replaceWith(panel.el);
@@ -71,19 +86,23 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     stage.dataset["tool"] = tool;
   };
   for (const [name, button] of Object.entries(toolButtons)) button.addEventListener("click", () => setTool(name as Tool));
+  // Text size follows the line width: thin, medium and thick are 0.5, 1
+  // and 2 in tall.
+  const textSize: Record<string, number> = { "0.05": 0.5, "0.1": 1, "0.25": 2 };
   const setPen = () => {
-    view.pen = { color: penColor.value, widthIn: Number(penWidth.value) };
+    view.pen = { color: penColor.value, widthIn: Number(penWidth.value), fill: penFill.checked, textIn: textSize[penWidth.value] ?? 1 };
   };
   penColor.addEventListener("input", setPen);
   penWidth.addEventListener("change", setPen);
+  penFill.addEventListener("change", setPen);
   setPen();
 
   document.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Delete" || e.key === "Backspace") panel.removeSelected();
-    else if (e.key === "m" || e.key === "Escape") setTool("move");
-    else if (e.key === "p") setTool("pen");
+    else if (e.key === "Escape") setTool("move");
+    else if (toolKeys[e.key]) setTool(toolKeys[e.key] as Tool);
   });
 
   rulerButton.addEventListener("click", () => {
