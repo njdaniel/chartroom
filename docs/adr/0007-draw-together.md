@@ -55,7 +55,7 @@ Three new event types, each at data version 1:
 | --- | --- | --- |
 | `drawing.added` | The drawing, as above, plus `cause` | Adds the drawing. Fails if the id exists |
 | `drawing.removed` | `{ drawing_id, cause }` | Moves the drawing to the removed set. Fails if it isn't on the table |
-| `drawing.restored` | `{ drawing_id, cause }` | Moves it back from the removed set, in its original draw order. Fails if it isn't there |
+| `drawing.restored` | `{ drawing_id, cause, drawing }` | Moves it back from the removed set, in its original draw order. Fails if it isn't there, or if `drawing` isn't the one removed. The event carries the whole drawing, so a client that never saw it, and a reader of the log alone, can draw it |
 
 `cause` is one of `draw`, `erase`, `undo` or `redo`. The fold needs it to keep each seat's undo history (below), so the history is part of the state, rebuilt from the log like everything else, and survives a restart.
 
