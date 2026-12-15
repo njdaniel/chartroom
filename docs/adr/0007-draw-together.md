@@ -1,6 +1,6 @@
 # ADR-007: Draw together (M1) and the new milestone order
 
-- **Status:** Proposed
+- **Status:** Accepted (Nick, on PR #35, 2026-12-15)
 - **Date:** 2026-12-13
 - **Decider:** Nick (Tier-H: new ADR, a change to `docs/DESIGN.md`, new event types, and a change to what the visibility filter sends)
 
