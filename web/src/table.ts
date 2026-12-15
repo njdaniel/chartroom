@@ -1,6 +1,9 @@
 // The table, drawn with PixiJS. World units are inches. The view shows what
 // the server has confirmed: dragging a token draws a ghost, and the token
 // itself moves only when its token.moved event arrives (ADR-003).
+//
+// It renders only when something changes: every change calls invalidate(),
+// which draws one frame. An idle table costs no CPU.
 
 import { Application, Container, Graphics, Sprite, Text, Texture, type FederatedPointerEvent } from "pixi.js";
 import { fit, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from "./camera";
@@ -85,11 +88,13 @@ export class TableView {
   tool: Tool = "move";
   pen: PenStyle = { color: "#ffcc4d", widthIn: 0.1, fill: false, textIn: 1 };
   private drawnKey = ""; // the drawings last drawn, so unchanged state skips a redraw
+  private frame = 0; // the pending animation frame, or 0
 
   constructor(private readonly opts: TableOptions) {}
 
   async mount(el: HTMLElement): Promise<void> {
-    await this.app.init({ resizeTo: el, background, antialias: true, autoDensity: true, resolution: window.devicePixelRatio });
+    await this.app.init({ resizeTo: el, background, antialias: true, autoDensity: true, resolution: window.devicePixelRatio, autoStart: false });
+    this.app.ticker.stop(); // frames are drawn by invalidate()
     el.appendChild(this.app.canvas);
 
     this.world.addChild(this.mapLayer, this.gridLayer, this.drawingLayer, this.pendingLayer, this.tokenLayer, this.ghostLayer, this.rulerLine);
@@ -100,10 +105,21 @@ export class TableView {
     const stage = this.app.stage;
     stage.eventMode = "static";
     stage.hitArea = this.app.screen;
-    stage.on("pointerdown", (e) => this.pointerDown(e));
-    stage.on("globalpointermove", (e) => this.pointerMove(e));
-    stage.on("pointerup", (e) => this.pointerUp(e));
-    stage.on("pointerupoutside", (e) => this.pointerUp(e));
+    stage.on("pointerdown", (e) => {
+      this.pointerDown(e);
+      this.invalidate();
+    });
+    stage.on("globalpointermove", (e) => {
+      if (!this.drag) return;
+      this.pointerMove(e);
+      this.invalidate();
+    });
+    for (const type of ["pointerup", "pointerupoutside"] as const) {
+      stage.on(type, (e) => {
+        this.pointerUp(e);
+        this.invalidate();
+      });
+    }
     this.app.canvas.addEventListener(
       "wheel",
       (e) => {
@@ -112,11 +128,30 @@ export class TableView {
       },
       { passive: false },
     );
-    this.app.renderer.on("resize", () => this.layoutOverlay());
+    this.app.renderer.on("resize", () => {
+      this.layoutOverlay();
+      this.invalidate();
+    });
     this.applyCamera();
   }
 
+  /** Draws a frame soon. Call after anything that changes what is shown. */
+  private invalidate(): void {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.app.render();
+    });
+  }
+
+  /** Removes a ghost once the server has answered, and redraws. */
+  private dropGhost(ghost: Container): void {
+    ghost.destroy({ children: true });
+    this.invalidate();
+  }
+
   destroy(): void {
+    cancelAnimationFrame(this.frame);
     this.app.destroy(true, { children: true });
   }
 
@@ -132,12 +167,14 @@ export class TableView {
     this.drawDrawings(state.drawings);
     this.drawTokens(state.tokens);
     this.layoutOverlay();
+    this.invalidate();
   }
 
   /** Highlights a token, or none. */
   setSelected(tokenId: string | null): void {
     this.selected = tokenId;
     if (this.state) this.drawTokens(this.state.tokens);
+    this.invalidate();
   }
 
   /** Where a world point is on the page, in CSS pixels. */
@@ -167,6 +204,7 @@ export class TableView {
     this.world.position.set(this.camera.x, this.camera.y);
     this.world.scale.set(this.camera.scale);
     this.layoutOverlay();
+    this.invalidate();
   }
 
   private drawMap(map: MapLoaded | null): void {
@@ -181,6 +219,7 @@ export class TableView {
           sprite.width = map.width_in;
           sprite.height = map.height_in;
           this.mapLayer.addChild(sprite);
+          this.invalidate();
         });
       }
     }
@@ -258,6 +297,7 @@ export class TableView {
         const img = new Sprite({ texture: tex, anchor: 0.5, width: 2 * r, height: 2 * r });
         img.mask = mask;
         body.addChildAt(img, 1);
+        this.invalidate();
       });
     }
     body.addChild(new Graphics().moveTo(0, 0).lineTo(0, -r).stroke({ width: Math.max(0.04 * detail, r * 0.12), color: lineColor }));
@@ -390,7 +430,7 @@ export class TableView {
       return;
     }
     ghost.alpha = 0.6;
-    void this.opts.draw(shape).finally(() => ghost.destroy({ children: true }));
+    void this.opts.draw(shape).finally(() => this.dropGhost(ghost));
   }
 
   /** Asks for words and puts a text note with its top-left corner at p. */
@@ -407,7 +447,8 @@ export class TableView {
     };
     const ghost = shapeView(shape, 0.6);
     this.pendingLayer.addChild(ghost);
-    void this.opts.draw(shape).finally(() => ghost.destroy({ children: true }));
+    this.invalidate();
+    void this.opts.draw(shape).finally(() => this.dropGhost(ghost));
   }
 
   /** Draws a stroke in progress, in the pen's style. */
@@ -434,7 +475,7 @@ export class TableView {
     }
     const shape: DrawingAdd = { kind: "pen", points, color: this.pen.color, width_in: this.pen.widthIn };
     ghost.alpha = 0.6;
-    void this.opts.draw(shape).finally(() => ghost.destroy());
+    void this.opts.draw(shape).finally(() => this.dropGhost(ghost));
   }
 
   private pointerUp(e?: FederatedPointerEvent): void {
@@ -458,7 +499,7 @@ export class TableView {
     }
     // The ghost stays where it was dropped until the server answers; the
     // token jumps there when its event arrives.
-    void this.opts.move(d.token.id, to).finally(() => d.ghost.destroy({ children: true }));
+    void this.opts.move(d.token.id, to).finally(() => this.dropGhost(d.ghost));
   }
 
   private drawRuler(from: Point, to: Point, screen: Point): void {
