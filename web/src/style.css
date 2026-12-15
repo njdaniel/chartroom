@@ -238,8 +238,15 @@ button[aria-pressed="true"] {
   padding: 0;
 }
 
-.stage[data-tool="pen"] canvas {
+.stage[data-tool]:not([data-tool="move"]) canvas {
   cursor: crosshair;
+}
+
+.toolbar .draw-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--muted);
 }
 
 .toolbar .who {
