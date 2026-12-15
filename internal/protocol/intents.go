@@ -30,6 +30,14 @@ const (
 	KindDiceRoll    = "dice.roll"
 )
 
+// Drawing intent kinds (ADR-007).
+const (
+	KindDrawingAdd   = "drawing.add"
+	KindDrawingErase = "drawing.erase"
+	KindDrawingUndo  = "drawing.undo"
+	KindDrawingRedo  = "drawing.redo"
+)
+
 // MapLoad sets the table's map image. Produces map.loaded.
 type MapLoad struct {
 	Asset    string      `json:"asset"` // sha256 from POST /api/assets
@@ -69,6 +77,23 @@ type DiceRoll struct {
 	Label string `json:"label,omitempty"`
 }
 
+// DrawingAdd draws a shape on the table. Produces drawing.added; the server
+// assigns the drawing's id.
+type DrawingAdd = table.Shape
+
+// DrawingErase erases a drawing, whoever drew it. Produces drawing.removed.
+type DrawingErase struct {
+	DrawingID string `json:"drawing_id"`
+}
+
+// DrawingUndo reverses the seat's most recent drawing action that it can
+// still undo. Produces drawing.removed or drawing.restored.
+type DrawingUndo struct{}
+
+// DrawingRedo repeats the seat's most recently undone drawing action.
+// Produces drawing.removed or drawing.restored.
+type DrawingRedo struct{}
+
 // Rejection codes, sent in rejected.code.
 const (
 	CodeBadIntent   = "bad_intent"    // malformed, or a value out of range
@@ -77,6 +102,10 @@ const (
 	CodeNoToken     = "unknown_token" // token_id is not on the table
 	CodeNoAsset     = "unknown_asset" // no uploaded image has that hash
 	CodeBadDice     = "bad_dice_expr" // the dice expression does not parse or is out of range
+
+	CodeNoDrawing     = "unknown_drawing" // drawing_id is not on the table
+	CodeNothingToUndo = "nothing_to_undo" // the seat has no drawing action left to undo
+	CodeNothingToRedo = "nothing_to_redo" // the seat has nothing undone to redo
 )
 
 // IntentData maps each intent kind to the type of its data. cmd/schema-ts
@@ -87,4 +116,9 @@ var IntentData = map[string]any{
 	KindTokenMove:   TokenMove{},
 	KindTokenRemove: TokenRemove{},
 	KindDiceRoll:    DiceRoll{},
+
+	KindDrawingAdd:   DrawingAdd{},
+	KindDrawingErase: DrawingErase{},
+	KindDrawingUndo:  DrawingUndo{},
+	KindDrawingRedo:  DrawingRedo{},
 }

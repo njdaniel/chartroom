@@ -23,7 +23,7 @@ const (
 	DefaultSendQueue    = 256 // frames waiting for a client before it counts as stuck
 	helloTimeout        = 10 * time.Second
 	writeTimeout        = 10 * time.Second
-	maxFrameBytes       = 64 << 10
+	maxFrameBytes       = 72 << 10 // room for a 64 KiB drawing.add (ADR-007) and its envelope
 )
 
 var (

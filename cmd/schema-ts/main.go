@@ -248,13 +248,16 @@ func (g *generator) declare(t reflect.Type, decl func(name string) (string, erro
 
 // iface declares a struct as an interface, the way encoding/json writes it.
 func (g *generator) iface(name string, t reflect.Type) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "export interface %s {\n", name)
-	if err := g.fields(&b, t); err != nil {
+	var body strings.Builder
+	if err := g.fields(&body, t); err != nil {
 		return "", err
 	}
-	b.WriteString("}\n")
-	return b.String(), nil
+	if body.Len() == 0 {
+		// A struct with no fields is the JSON object {}. An empty interface
+		// would accept any value, so say exactly that.
+		return fmt.Sprintf("export type %s = Record<string, never>;\n", name), nil
+	}
+	return fmt.Sprintf("export interface %s {\n%s}\n", name, body.String()), nil
 }
 
 func (g *generator) fields(b *strings.Builder, t reflect.Type) error {

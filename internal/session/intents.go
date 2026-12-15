@@ -28,6 +28,15 @@ const (
 	MaxMapIn     = 10000  // map width and height
 	MaxSizeIn    = 1000   // token diameter and grid cell size
 	maxIntentLen = 4096   // bytes of intent data
+
+	// Drawings (ADR-007).
+	MaxDrawingLen = 64 << 10 // bytes of drawing.add data
+	MaxPenPoints  = 2000
+	MaxStrokeIn   = 10 // width_in
+	MinStrokeIn   = 0.01
+	MaxTextLen    = 500 // characters
+	MaxTextSizeIn = 50
+	MinTextSizeIn = 0.1
 )
 
 // Rejection is why an intent was refused. It becomes a rejected message, and
@@ -52,12 +61,16 @@ var (
 // produces. It rolls dice if the intent needs them, but changes nothing: the
 // caller appends and applies the drafts. A *Rejection means the intent is
 // refused; any other error is the server's fault.
-func (l *loop) plan(in protocol.Intent) ([]eventlog.Draft, error) {
+func (l *loop) plan(seat eventlog.SeatID, in protocol.Intent) ([]eventlog.Draft, error) {
 	if in.ID == "" || len(in.ID) > MaxIntentID {
 		return nil, reject(protocol.CodeBadIntent, "intent id must be 1 to %d bytes", MaxIntentID)
 	}
-	if len(in.Data) > maxIntentLen {
-		return nil, reject(protocol.CodeBadIntent, "intent data is over %d bytes", maxIntentLen)
+	limit := maxIntentLen
+	if in.Kind == protocol.KindDrawingAdd {
+		limit = MaxDrawingLen
+	}
+	if len(in.Data) > limit {
+		return nil, reject(protocol.CodeBadIntent, "intent data is over %d bytes", limit)
 	}
 
 	switch in.Kind {
@@ -71,6 +84,14 @@ func (l *loop) plan(in protocol.Intent) ([]eventlog.Draft, error) {
 		return decode(in, l.planTokenRemove)
 	case protocol.KindDiceRoll:
 		return decode(in, l.planDiceRoll)
+	case protocol.KindDrawingAdd:
+		return decode(in, l.planDrawingAdd)
+	case protocol.KindDrawingErase:
+		return decode(in, l.planDrawingErase)
+	case protocol.KindDrawingUndo:
+		return decode(in, func(protocol.DrawingUndo) ([]eventlog.Draft, error) { return l.planUndo(seat) })
+	case protocol.KindDrawingRedo:
+		return decode(in, func(protocol.DrawingRedo) ([]eventlog.Draft, error) { return l.planRedo(seat) })
 	default:
 		return nil, reject(protocol.CodeUnknownKind, "unknown intent kind %q", in.Kind)
 	}
@@ -193,6 +214,105 @@ func (l *loop) planDiceRoll(d protocol.DiceRoll) ([]eventlog.Draft, error) {
 	return one(table.TypeDiceRolled, table.DiceRolled{
 		Expr: res.Expr, Label: d.Label, Terms: terms, Modifier: res.Modifier, Total: res.Total,
 	}), nil
+}
+
+func (l *loop) planDrawingAdd(d protocol.DrawingAdd) ([]eventlog.Draft, error) {
+	if !hexColor.MatchString(d.Color) {
+		return nil, reject(protocol.CodeBadIntent, "color must look like #a1b2c3")
+	}
+	if math.IsNaN(d.WidthIn) || d.WidthIn < MinStrokeIn || d.WidthIn > MaxStrokeIn {
+		return nil, reject(protocol.CodeBadIntent, "width_in must be %g to %g", MinStrokeIn, float64(MaxStrokeIn))
+	}
+	fill := ""
+	if d.Fill != "" {
+		if d.Kind != table.DrawRect && d.Kind != table.DrawEllipse {
+			return nil, reject(protocol.CodeBadIntent, "only rect and ellipse take a fill")
+		}
+		if !hexColor.MatchString(d.Fill) {
+			return nil, reject(protocol.CodeBadIntent, "fill must look like #a1b2c3")
+		}
+		fill = strings.ToLower(d.Fill)
+	}
+	var minPts, maxPts int
+	switch d.Kind {
+	case table.DrawPen:
+		minPts, maxPts = 2, MaxPenPoints
+	case table.DrawLine, table.DrawArrow, table.DrawRect, table.DrawEllipse:
+		minPts, maxPts = 2, 2
+	case table.DrawText:
+		minPts, maxPts = 1, 1
+	default:
+		return nil, reject(protocol.CodeBadIntent, "kind must be pen, line, arrow, rect, ellipse or text")
+	}
+	if n := len(d.Points); n < minPts || n > maxPts {
+		if minPts == maxPts {
+			return nil, reject(protocol.CodeBadIntent, "a %s has exactly %d points", d.Kind, minPts)
+		}
+		return nil, reject(protocol.CodeBadIntent, "a %s has %d to %d points", d.Kind, minPts, maxPts)
+	}
+	for _, p := range d.Points {
+		if err := coords(p[0], p[1]); err != nil {
+			return nil, err
+		}
+	}
+	if d.Kind == table.DrawText {
+		if err := noteText(d.Text); err != nil {
+			return nil, err
+		}
+		if math.IsNaN(d.SizeIn) || d.SizeIn < MinTextSizeIn || d.SizeIn > MaxTextSizeIn {
+			return nil, reject(protocol.CodeBadIntent, "size_in must be %g to %g", MinTextSizeIn, float64(MaxTextSizeIn))
+		}
+	} else if d.Text != "" || d.SizeIn != 0 {
+		return nil, reject(protocol.CodeBadIntent, "only text takes text and size_in")
+	}
+	shape := d
+	shape.Color, shape.Fill = strings.ToLower(d.Color), fill
+	return one(table.TypeDrawingAdded, table.DrawingAdded{DrawingID: newID("d_"), Shape: shape, Cause: table.CauseDraw}), nil
+}
+
+func (l *loop) planDrawingErase(d protocol.DrawingErase) ([]eventlog.Draft, error) {
+	if _, ok := l.st.Drawings[d.DrawingID]; !ok {
+		return nil, reject(protocol.CodeNoDrawing, "no drawing %q on the table", d.DrawingID)
+	}
+	return one(table.TypeDrawingRemoved, table.DrawingRemoved{DrawingID: d.DrawingID, Cause: table.CauseErase}), nil
+}
+
+// planUndo reverses seat's most recent drawing action: an added drawing is
+// removed, and an erased one is restored (ADR-007).
+func (l *loop) planUndo(seat eventlog.SeatID) ([]eventlog.Draft, error) {
+	e, ok := l.st.NextUndo(seat)
+	if !ok {
+		return nil, reject(protocol.CodeNothingToUndo, "you have no drawing to undo")
+	}
+	if e.Act == table.ActAdd {
+		return one(table.TypeDrawingRemoved, table.DrawingRemoved{DrawingID: e.DrawingID, Cause: table.CauseUndo}), nil
+	}
+	return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseUndo, Drawing: l.st.Removed[e.DrawingID]}), nil
+}
+
+// planRedo repeats seat's most recently undone drawing action.
+func (l *loop) planRedo(seat eventlog.SeatID) ([]eventlog.Draft, error) {
+	e, ok := l.st.NextRedo(seat)
+	if !ok {
+		return nil, reject(protocol.CodeNothingToRedo, "you have nothing to redo")
+	}
+	if e.Act == table.ActAdd {
+		return one(table.TypeDrawingRestored, table.DrawingRestored{DrawingID: e.DrawingID, Cause: table.CauseRedo, Drawing: l.st.Removed[e.DrawingID]}), nil
+	}
+	return one(table.TypeDrawingRemoved, table.DrawingRemoved{DrawingID: e.DrawingID, Cause: table.CauseRedo}), nil
+}
+
+// noteText checks a text drawing's words: 1 to MaxTextLen characters, with
+// line breaks allowed but no other control characters.
+func noteText(s string) error {
+	n := utf8.RuneCountInString(s)
+	if !utf8.ValidString(s) || n < 1 || n > MaxTextLen {
+		return reject(protocol.CodeBadIntent, "text must be 1 to %d characters", MaxTextLen)
+	}
+	if strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
+		return reject(protocol.CodeBadIntent, "text must not contain control characters other than line breaks")
+	}
+	return nil
 }
 
 func (l *loop) checkAsset(hash string) error {
