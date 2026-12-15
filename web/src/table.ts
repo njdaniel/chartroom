@@ -5,7 +5,11 @@
 import { Application, Container, Graphics, Sprite, Text, Texture, type FederatedPointerEvent } from "pixi.js";
 import { fit, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from "./camera";
 import type { Outcome } from "./connection";
-import type { Grid, MapLoaded, Pose, State, Token } from "./protocol";
+import { arrowHead, box, prepareStroke } from "./drawing";
+import type { Drawing, Grid, IntentData, MapLoaded, Pose, State, Token } from "./protocol";
+
+/** A new drawing, as sent to the server. */
+type DrawingAdd = IntentData["drawing.add"];
 import { distanceIn, formatInches } from "./ruler";
 import { surfaceOf } from "./surface";
 
@@ -14,6 +18,17 @@ export interface TableOptions {
   move(tokenId: string, to: Pose): Promise<Outcome>;
   /** A token was clicked (not dragged), or the background was (null). */
   select(tokenId: string | null): void;
+  /** Asks the server to add a drawing. Its ghost stays until it settles. */
+  draw(shape: DrawingAdd): Promise<Outcome>;
+}
+
+/** What a drag on the table does: move tokens and pan, or draw. */
+export type Tool = "move" | "pen";
+
+/** The stroke style for new drawings. */
+export interface PenStyle {
+  color: string; // "#rrggbb"
+  widthIn: number;
 }
 
 const background = 0x1d2023;
@@ -27,6 +42,8 @@ export class TableView {
   private readonly world = new Container(); // inches; moved and scaled by the camera
   private readonly mapLayer = new Container();
   private readonly gridLayer = new Graphics();
+  private readonly drawingLayer = new Container(); // above the map and grid, below tokens (ADR-007)
+  private readonly pendingLayer = new Container(); // your drawings the server has not confirmed yet
   private readonly tokenLayer = new Container();
   private readonly ghostLayer = new Container();
   private readonly rulerLine = new Graphics();
@@ -48,8 +65,12 @@ export class TableView {
     | { kind: "token"; token: Token; offset: Point; ghost: Container }
     | { kind: "pan"; last: Point; moved: boolean }
     | { kind: "ruler"; from: Point }
+    | { kind: "stroke"; raw: Point[]; ghost: Graphics }
     | null = null;
   rulerMode = false;
+  tool: Tool = "move";
+  pen: PenStyle = { color: "#ffcc4d", widthIn: 0.1 };
+  private drawnKey = ""; // the drawings last drawn, so unchanged state skips a redraw
 
   constructor(private readonly opts: TableOptions) {}
 
@@ -57,7 +78,7 @@ export class TableView {
     await this.app.init({ resizeTo: el, background, antialias: true, autoDensity: true, resolution: window.devicePixelRatio });
     el.appendChild(this.app.canvas);
 
-    this.world.addChild(this.mapLayer, this.gridLayer, this.tokenLayer, this.ghostLayer, this.rulerLine);
+    this.world.addChild(this.mapLayer, this.gridLayer, this.drawingLayer, this.pendingLayer, this.tokenLayer, this.ghostLayer, this.rulerLine);
     this.rulerLabel.visible = false;
     this.overlay.addChild(this.rulerLabel);
     this.app.stage.addChild(this.world, this.overlay);
@@ -94,6 +115,7 @@ export class TableView {
       this.fittedTo = target;
     }
     this.drawMap(state.map);
+    this.drawDrawings(state.drawings);
     this.drawTokens(state.tokens);
     this.layoutOverlay();
   }
@@ -156,6 +178,15 @@ export class TableView {
     if (surface.grid) drawGrid(this.gridLayer, surface.grid, surface.widthIn, surface.heightIn);
   }
 
+  private drawDrawings(drawings: Drawing[]): void {
+    // Drawings never change once logged, so the ids in order say it all.
+    const key = drawings.map((d) => d.id).join(",");
+    if (key === this.drawnKey) return;
+    this.drawnKey = key;
+    this.drawingLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    for (const d of drawings) this.drawingLayer.addChild(shapeView(d, 1));
+  }
+
   private drawTokens(tokens: Record<string, Token>): void {
     this.tokenLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
     for (const [id, label] of this.labels) {
@@ -174,7 +205,7 @@ export class TableView {
       piece.eventMode = "static";
       piece.cursor = "grab";
       piece.on("pointerdown", (e) => {
-        if (this.rulerMode || e.shiftKey) return; // let the stage start a ruler
+        if (this.rulerMode || e.shiftKey || this.tool !== "move") return; // let the stage start a ruler or a drawing
         e.stopPropagation();
         const p = toWorld(this.camera, e.global);
         const ghost = this.piece(t, 0.45);
@@ -250,6 +281,12 @@ export class TableView {
     if (this.rulerMode || e.shiftKey) {
       this.drag = { kind: "ruler", from: p };
       this.drawRuler(p, p, e.global);
+    } else if (this.tool === "pen") {
+      this.clearRuler();
+      const ghost = new Graphics();
+      this.pendingLayer.addChild(ghost);
+      this.drag = { kind: "stroke", raw: [p], ghost };
+      this.drawStroke(this.drag.raw, ghost);
     } else {
       this.clearRuler();
       this.drag = { kind: "pan", last: { x: e.global.x, y: e.global.y }, moved: false };
@@ -273,13 +310,48 @@ export class TableView {
       case "ruler":
         this.drawRuler(d.from, toWorld(this.camera, e.global), e.global);
         break;
+      case "stroke":
+        d.raw.push(toWorld(this.camera, e.global));
+        this.drawStroke(d.raw, d.ghost);
+        break;
     }
+  }
+
+  /** Draws a stroke in progress, in the pen's style. */
+  private drawStroke(raw: Point[], g: Graphics): void {
+    g.clear();
+    const first = raw[0];
+    if (!first) return;
+    if (raw.every((p) => p.x === first.x && p.y === first.y)) {
+      g.circle(first.x, first.y, this.pen.widthIn / 2).fill(this.pen.color);
+      return;
+    }
+    g.moveTo(first.x, first.y);
+    for (const p of raw) g.lineTo(p.x, p.y);
+    g.stroke({ width: this.pen.widthIn, color: this.pen.color, cap: "round", join: "round" });
+  }
+
+  /** Sends a finished stroke. Its ghost stays until the server answers. */
+  private finishStroke(raw: Point[], ghost: Graphics): void {
+    // Simplify to within half a screen pixel, so what you see is what is sent.
+    const points = prepareStroke(raw, 0.5 / this.camera.scale);
+    if (points.length < 2) {
+      ghost.destroy();
+      return;
+    }
+    const shape: DrawingAdd = { kind: "pen", points, color: this.pen.color, width_in: this.pen.widthIn };
+    ghost.alpha = 0.6;
+    void this.opts.draw(shape).finally(() => ghost.destroy());
   }
 
   private pointerUp(): void {
     const d = this.drag;
     this.drag = null;
     if (d?.kind === "pan" && !d.moved) this.opts.select(null);
+    if (d?.kind === "stroke") {
+      this.finishStroke(d.raw, d.ghost);
+      return;
+    }
     if (d?.kind !== "token") return;
     const to = { x: d.ghost.x, y: d.ghost.y, rotation: d.token.pose.rotation };
     if (to.x === d.token.pose.x && to.y === d.token.pose.y) {
@@ -310,6 +382,59 @@ export class TableView {
     this.rulerLine.clear();
     this.rulerLabel.visible = false;
   }
+}
+
+/**
+ * A drawing as PixiJS objects, in inches. Text is laid out in hundredths of
+ * an inch and scaled down, like token bodies, so it stays sharp.
+ */
+function shapeView(d: DrawingAdd, alpha: number): Container {
+  const pts = d.points.map((p: number[]) => ({ x: p[0] ?? 0, y: p[1] ?? 0 }));
+  const [a, b] = [pts[0] ?? { x: 0, y: 0 }, pts[1] ?? pts[0] ?? { x: 0, y: 0 }];
+  if (d.kind === "text") {
+    const size = d.size_in ?? 1;
+    const t = new Text({ text: d.text ?? "", style: { fontSize: size * detail, fill: d.color, fontWeight: "bold", lineHeight: size * detail * 1.2 } });
+    t.scale.set(1 / detail);
+    t.position.set(a.x, a.y);
+    t.alpha = alpha;
+    return t;
+  }
+  const g = new Graphics({ alpha });
+  const stroke = { width: d.width_in, color: d.color, cap: "round" as const, join: "round" as const };
+  switch (d.kind) {
+    case "rect": {
+      const r = box(a, b);
+      g.rect(r.x, r.y, r.w, r.h);
+      if (d.fill) g.fill(d.fill);
+      g.stroke(stroke);
+      break;
+    }
+    case "ellipse": {
+      const r = box(a, b);
+      g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2);
+      if (d.fill) g.fill(d.fill);
+      g.stroke(stroke);
+      break;
+    }
+    case "arrow": {
+      const [l, r] = arrowHead(a, b, d.width_in);
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke(stroke);
+      g.poly([b.x, b.y, l.x, l.y, r.x, r.y], true).fill(d.color).stroke(stroke);
+      break;
+    }
+    default: {
+      // pen and line: a polyline. A dot is two equal points, which a
+      // stroke would not show, so it is a filled circle instead.
+      if (pts.every((p) => p.x === a.x && p.y === a.y)) {
+        g.circle(a.x, a.y, d.width_in / 2).fill(d.color);
+        break;
+      }
+      g.moveTo(a.x, a.y);
+      for (const p of pts.length > 1 ? pts.slice(1) : [a]) g.lineTo(p.x, p.y);
+      g.stroke(stroke);
+    }
+  }
+  return g;
 }
 
 /** Draws a square or hex grid over a width × height inch map. */
