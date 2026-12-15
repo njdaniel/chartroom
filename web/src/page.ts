@@ -25,8 +25,12 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     rect: h("button", { type: "button", "aria-pressed": "false", title: "Rectangle (R)" }, "Box"),
     ellipse: h("button", { type: "button", "aria-pressed": "false", title: "Ellipse (E)" }, "Oval"),
     text: h("button", { type: "button", "aria-pressed": "false", title: "Text note: click where it starts (T)" }, "Text"),
+    erase: h("button", { type: "button", "aria-pressed": "false", title: "Erase any drawing: click it, or drag across several (X)" }, "Erase"),
   };
-  const toolKeys: Record<string, Tool> = { m: "move", p: "pen", l: "line", a: "arrow", r: "rect", e: "ellipse", t: "text" };
+  const toolKeys: Record<string, Tool> = { m: "move", p: "pen", l: "line", a: "arrow", r: "rect", e: "ellipse", t: "text", x: "erase" };
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const undoButton = h("button", { type: "button", title: `Undo your last drawing action (${mac ? "⌘Z" : "Ctrl+Z"})` }, "Undo");
+  const redoButton = h("button", { type: "button", title: `Redo (${mac ? "⇧⌘Z" : "Ctrl+Shift+Z or Ctrl+Y"})` }, "Redo");
   const penColor = h("input", { type: "color", value: "#ffcc4d", "aria-label": "Drawing colour", title: "Drawing colour" });
   const penWidth = h(
     "select",
@@ -43,6 +47,8 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     penColor,
     penWidth,
     h("label", { title: "Fill boxes and ovals with a wash of the colour" }, penFill, " Fill"),
+    undoButton,
+    redoButton,
   );
   const stage = h("div", { class: "stage" });
   const notice = h("div", { class: "notice", role: "status" });
@@ -75,7 +81,15 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     },
     draw: (shape) => act("drawing.add", shape),
     askText: () => Promise.resolve(window.prompt("Text for the note (up to 500 characters)")),
+    erase: (drawingId) => act("drawing.erase", { drawing_id: drawingId }),
   });
+  // Undo and redo touch only your own drawing actions, and the server keeps
+  // the history, so they work after a reload (ADR-007). When there is
+  // nothing to undo, the server says so.
+  const undo = () => void act("drawing.undo", {});
+  const redo = () => void act("drawing.redo", {});
+  undoButton.addEventListener("click", undo);
+  redoButton.addEventListener("click", redo);
   const panel = new Panel({ act, notify: (m) => show(notice, m), centre: () => view.viewCentre() });
   sidebar.replaceWith(panel.el);
   await view.mount(stage);
@@ -99,7 +113,17 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
 
   document.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
-    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typing) return;
+    const cmd = mac ? e.metaKey : e.ctrlKey;
+    if (cmd && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) undo();
+      else if ((key === "z" && e.shiftKey) || (key === "y" && !mac)) redo();
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Delete" || e.key === "Backspace") panel.removeSelected();
     else if (e.key === "Escape") setTool("move");
     else if (toolKeys[e.key]) setTool(toolKeys[e.key] as Tool);

@@ -106,3 +106,88 @@ export function arrowHead(tail: Point, head: Point, widthIn: number): [Point, Po
 export function box(a: Point, b: Point): { x: number; y: number; w: number; h: number } {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
 }
+
+/** The parts of a drawing that hit testing needs. */
+export interface HitShape {
+  kind: string;
+  points: number[][];
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+}
+
+/**
+ * Whether p is on drawing d, within tolerance inches of what is drawn. A
+ * filled box or oval is hit anywhere inside; an unfilled one only near its
+ * outline, so you can reach what is under it. Text is hit inside a box
+ * estimated from its length, as the canvas's own measure is not to hand.
+ */
+export function hits(d: HitShape, p: Point, tolerance: number): boolean {
+  const pts: Point[] = d.points.map((q) => ({ x: q[0] ?? 0, y: q[1] ?? 0 }));
+  const a = pts[0];
+  if (!a) return false;
+  const b = pts[1] ?? a;
+  const reach = tolerance + d.width_in / 2;
+  switch (d.kind) {
+    case "rect": {
+      const r = box(a, b);
+      const inside = p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+      if (d.fill && inside) return true;
+      const corners = [
+        { x: r.x, y: r.y },
+        { x: r.x + r.w, y: r.y },
+        { x: r.x + r.w, y: r.y + r.h },
+        { x: r.x, y: r.y + r.h },
+        { x: r.x, y: r.y },
+      ];
+      return nearPolyline(corners, p, reach);
+    }
+    case "ellipse": {
+      const r = box(a, b);
+      const rx = r.w / 2;
+      const ry = r.h / 2;
+      const cx = r.x + rx;
+      const cy = r.y + ry;
+      if (rx === 0 || ry === 0) return nearPolyline([a, b], p, reach);
+      const n = Math.hypot((p.x - cx) / rx, (p.y - cy) / ry);
+      if (d.fill && n <= 1) return true;
+      // Distance to the outline, close enough for picking.
+      return Math.abs(n - 1) * Math.min(rx, ry) <= reach;
+    }
+    case "text": {
+      const size = d.size_in ?? 1;
+      const lines = (d.text ?? "").split("\n");
+      const w = Math.max(...lines.map((l) => l.length)) * size * 0.6;
+      const h = lines.length * size * 1.2;
+      return p.x >= a.x - tolerance && p.x <= a.x + w + tolerance && p.y >= a.y - tolerance && p.y <= a.y + h + tolerance;
+    }
+    case "arrow": {
+      const [l, r] = arrowHead(a, b, d.width_in);
+      return nearPolyline([a, b], p, reach) || nearPolyline([l, b, r], p, reach);
+    }
+    default:
+      return nearPolyline(pts, p, reach);
+  }
+}
+
+function nearPolyline(pts: Point[], p: Point, reach: number): boolean {
+  const first = pts[0];
+  if (!first) return false;
+  if (pts.length === 1) return Math.hypot(p.x - first.x, p.y - first.y) <= reach;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (a && b && distanceToSegment(p, a, b) <= reach) return true;
+  }
+  return false;
+}
+
+/** The id of the topmost drawing at p, or null. */
+export function topmostAt<T extends HitShape & { id: string }>(drawings: T[], p: Point, tolerance: number): string | null {
+  for (let i = drawings.length - 1; i >= 0; i--) {
+    const d = drawings[i];
+    if (d && hits(d, p, tolerance)) return d.id;
+  }
+  return null;
+}

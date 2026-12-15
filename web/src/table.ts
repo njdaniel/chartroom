@@ -5,7 +5,7 @@
 import { Application, Container, Graphics, Sprite, Text, Texture, type FederatedPointerEvent } from "pixi.js";
 import { fit, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from "./camera";
 import type { Outcome } from "./connection";
-import { arrowHead, box, prepareStroke, round } from "./drawing";
+import { arrowHead, box, prepareStroke, round, topmostAt } from "./drawing";
 import type { Drawing, Grid, IntentData, MapLoaded, Pose, State, Token } from "./protocol";
 
 /** A new drawing, as sent to the server. */
@@ -22,10 +22,12 @@ export interface TableOptions {
   draw(shape: DrawingAdd): Promise<Outcome>;
   /** Asks for a text note's words; null if the person cancels. */
   askText(): Promise<string | null>;
+  /** Asks the server to erase a drawing. */
+  erase(drawingId: string): Promise<Outcome>;
 }
 
 /** What a drag on the table does: move tokens and pan, or draw. */
-export type Tool = "move" | "pen" | "line" | "arrow" | "rect" | "ellipse" | "text";
+export type Tool = "move" | "pen" | "line" | "arrow" | "rect" | "ellipse" | "text" | "erase";
 
 /** Tools drawn by dragging from one point to another. */
 type TwoPointTool = "line" | "arrow" | "rect" | "ellipse";
@@ -77,6 +79,7 @@ export class TableView {
     | { kind: "ruler"; from: Point }
     | { kind: "stroke"; raw: Point[]; ghost: Graphics }
     | { kind: "shape"; tool: TwoPointTool; from: Point; ghost: Container | null }
+    | { kind: "erase"; done: Set<string> }
     | null = null;
   rulerMode = false;
   tool: Tool = "move";
@@ -301,6 +304,10 @@ export class TableView {
     } else if (this.tool === "text") {
       this.clearRuler();
       void this.placeText(p);
+    } else if (this.tool === "erase") {
+      this.clearRuler();
+      this.drag = { kind: "erase", done: new Set() };
+      this.eraseAt(p, this.drag.done);
     } else if (this.tool !== "move") {
       this.clearRuler();
       this.drag = { kind: "shape", tool: this.tool, from: p, ghost: null };
@@ -331,6 +338,9 @@ export class TableView {
         d.raw.push(toWorld(this.camera, e.global));
         this.drawStroke(d.raw, d.ghost);
         break;
+      case "erase":
+        this.eraseAt(toWorld(this.camera, e.global), d.done);
+        break;
       case "shape": {
         d.ghost?.destroy({ children: true });
         d.ghost = shapeView(this.twoPointShape(d.tool, d.from, toWorld(this.camera, e.global)), 0.8);
@@ -338,6 +348,21 @@ export class TableView {
         break;
       }
     }
+  }
+
+  /**
+   * Erases the topmost drawing at p, if there is one and this drag has not
+   * erased it already. Dragging the eraser erases everything it touches.
+   */
+  private eraseAt(p: Point, done: Set<string>): void {
+    const id = topmostAt(
+      (this.state?.drawings ?? []).filter((d) => !done.has(d.id)),
+      p,
+      6 / this.camera.scale, // within 6 screen pixels
+    );
+    if (!id) return;
+    done.add(id);
+    void this.opts.erase(id);
   }
 
   /** A line, arrow, rectangle or ellipse from a to b, in the current style. */

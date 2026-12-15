@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowHead, box, maxPenPoints, prepareStroke, round, simplify } from "./drawing";
+import { arrowHead, box, hits, maxPenPoints, prepareStroke, round, simplify, topmostAt } from "./drawing";
 
 describe("round", () => {
   it("rounds to a hundredth of an inch, without -0", () => {
@@ -71,5 +71,56 @@ describe("arrowHead", () => {
 describe("box", () => {
   it("is the same whichever corner comes first", () => {
     expect(box({ x: 5, y: 1 }, { x: 2, y: 7 })).toEqual({ x: 2, y: 1, w: 3, h: 6 });
+  });
+});
+
+describe("hits", () => {
+  const line = { kind: "line", points: [[0, 0], [10, 0]], width_in: 0.1 };
+
+  it("finds a line within reach, and not beyond", () => {
+    expect(hits(line, { x: 5, y: 0.2 }, 0.2)).toBe(true);
+    expect(hits(line, { x: 5, y: 0.5 }, 0.2)).toBe(false);
+    expect(hits(line, { x: 10.2, y: 0 }, 0.2)).toBe(true);
+  });
+
+  it("finds a dot", () => {
+    expect(hits({ kind: "pen", points: [[3, 3], [3, 3]], width_in: 0.1 }, { x: 3.1, y: 3 }, 0.1)).toBe(true);
+  });
+
+  it("hits a filled box inside, an unfilled one only at its edge", () => {
+    const open = { kind: "rect", points: [[0, 0], [10, 10]], width_in: 0.1 };
+    expect(hits(open, { x: 5, y: 5 }, 0.2)).toBe(false);
+    expect(hits(open, { x: 10.1, y: 5 }, 0.2)).toBe(true);
+    expect(hits({ ...open, fill: "#000000" }, { x: 5, y: 5 }, 0.2)).toBe(true);
+  });
+
+  it("hits an oval at its outline, or inside if filled", () => {
+    const oval = { kind: "ellipse", points: [[0, 0], [10, 6]], width_in: 0.1 };
+    expect(hits(oval, { x: 5, y: 3 }, 0.2)).toBe(false);
+    expect(hits(oval, { x: 10, y: 3 }, 0.2)).toBe(true);
+    expect(hits(oval, { x: 5, y: 0.05 }, 0.2)).toBe(true);
+    expect(hits({ ...oval, fill: "#000000" }, { x: 5, y: 3 }, 0.2)).toBe(true);
+  });
+
+  it("hits text inside its estimated box", () => {
+    const note = { kind: "text", points: [[2, 2]], width_in: 0.1, text: "Hold the ridge", size_in: 1 };
+    expect(hits(note, { x: 4, y: 2.5 }, 0.1)).toBe(true);
+    expect(hits(note, { x: 4, y: 4 }, 0.1)).toBe(false);
+  });
+
+  it("hits an arrow's head as well as its shaft", () => {
+    const arrow = { kind: "arrow", points: [[0, 0], [10, 0]], width_in: 0.1 };
+    const [l] = arrowHead({ x: 0, y: 0 }, { x: 10, y: 0 }, 0.1);
+    expect(hits(arrow, l, 0.05)).toBe(true);
+  });
+});
+
+describe("topmostAt", () => {
+  it("picks the last-drawn drawing under the point", () => {
+    const under = { id: "d_1", kind: "line", points: [[0, 0], [10, 0]], width_in: 0.1 };
+    const over = { id: "d_2", kind: "line", points: [[5, -5], [5, 5]], width_in: 0.1 };
+    expect(topmostAt([under, over], { x: 5, y: 0 }, 0.2)).toBe("d_2");
+    expect(topmostAt([under, over], { x: 1, y: 0 }, 0.2)).toBe("d_1");
+    expect(topmostAt([under, over], { x: 1, y: 3 }, 0.2)).toBeNull();
   });
 });
