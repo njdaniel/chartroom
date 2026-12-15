@@ -16,7 +16,7 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
   const who = h("span", { class: "who" });
   const title = h("strong", {}, "");
   const rulerButton = h("button", { type: "button", "aria-pressed": "false", title: "Measure (or hold Shift and drag)" }, "Ruler");
-  const fitButton = h("button", { type: "button", title: "Fit the map to the window" }, "Fit");
+  const fitButton = h("button", { type: "button", title: "Fit the table to the window" }, "Fit");
   const stage = h("div", { class: "stage" });
   const notice = h("div", { class: "notice", role: "status" });
   const sidebar = h("aside", { class: "panel" });
