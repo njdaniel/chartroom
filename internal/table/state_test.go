@@ -135,6 +135,7 @@ func TestApplyIsDeterministic(t *testing.T) {
 func TestFoldImportsArePure(t *testing.T) {
 	allowed := map[string]bool{
 		"encoding/json": true, "errors": true, "fmt": true,
+		"slices": true, "sort": true, // pure helpers: no clock, randomness, or I/O
 		"github.com/njdaniel/chartroom/internal/eventlog": true,
 	}
 	files, err := filepath.Glob("*.go")

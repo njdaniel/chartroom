@@ -16,8 +16,9 @@ import (
 // StateVersion is the version of State's shape and of the fold that builds
 // it. Bump it whenever either changes, so stale snapshots are ignored.
 //
-// Version 2 added DiceRolls.
-const StateVersion = 2
+// Version 2 added DiceRolls. Version 3 added drawings and each seat's
+// drawing history (ADR-007).
+const StateVersion = 3
 
 // ErrInconsistent means an event cannot apply to the current state: the log
 // is out of order, or names a seat or token that does not exist.
@@ -61,6 +62,12 @@ type State struct {
 	Map       *MapLoaded               `json:"map"`
 	Tokens    map[string]Token         `json:"tokens"`
 	Rolls     []Roll                   `json:"rolls"`
+	// Drawings are on the table. Removed holds drawings that an undo or
+	// redo can still bring back; History is each seat's undo and redo
+	// lists. Neither Removed nor History is ever sent to a seat.
+	Drawings map[string]Drawing           `json:"drawings"`
+	Removed  map[string]Drawing           `json:"removed"`
+	History  map[eventlog.SeatID]*History `json:"history"`
 }
 
 // New returns the empty state of session, before its first event.
@@ -70,6 +77,10 @@ func New(session string) *State {
 		Seats:   map[eventlog.SeatID]Seat{},
 		Tokens:  map[string]Token{},
 		Rolls:   []Roll{},
+
+		Drawings: map[string]Drawing{},
+		Removed:  map[string]Drawing{},
+		History:  map[eventlog.SeatID]*History{},
 	}
 }
 
@@ -143,6 +154,12 @@ func (s *State) Apply(e eventlog.Event) error {
 			delete(s.Tokens, d.TokenID)
 			return nil
 		})
+	case TypeDrawingAdded:
+		err = apply(e, func(d DrawingAdded) error { return s.applyDrawingAdded(e, d) })
+	case TypeDrawingRemoved:
+		err = apply(e, func(d DrawingRemoved) error { return s.applyDrawingRemoved(e, d) })
+	case TypeDrawingRestored:
+		err = apply(e, func(d DrawingRestored) error { return s.applyDrawingRestored(e, d) })
 	case TypeDiceRolled:
 		err = apply(e, func(d DiceRolled) error {
 			s.Rolls = append(s.Rolls, Roll{Seq: e.Seq, Seat: e.Seat, DiceRolled: d})

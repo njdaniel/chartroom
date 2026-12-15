@@ -14,11 +14,13 @@ const (
 	TypeDiceRolled     = "dice.rolled"
 )
 
-// Register adds the M0 event types to reg, each at data version 1.
+// Register adds the M0 and drawing event types to reg, each at data
+// version 1.
 func Register(reg *eventlog.Registry) {
 	for _, typ := range []string{
 		TypeSessionCreated, TypeSeatJoined, TypeMapLoaded,
 		TypeTokenPlaced, TypeTokenMoved, TypeTokenRemoved, TypeDiceRolled,
+		TypeDrawingAdded, TypeDrawingRemoved, TypeDrawingRestored,
 	} {
 		reg.Register(typ, 1, nil)
 	}
