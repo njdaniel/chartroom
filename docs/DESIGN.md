@@ -130,18 +130,19 @@ In the US, game mechanics generally are not copyrightable, while rules text, nam
 
 ## Milestones
 
-Build in six milestones, each closed by something you can actually play, so the engine is proven by games rather than by abstractions. Each gate is the milestone's definition of done.
+Each milestone closes with something you can use, and its gate is the definition of done. The order was set on 2026-12-13 by ADR-007.
 
 | Milestone | Scope | Gate |
 | --- | --- | --- |
 | M0: Shared table | Map, tokens, rulers, and a dice log; two browsers stay in sync over WebSocket. Token moves and rolls are already events in the log. | Two players move tokens and roll dice on one table |
-| M1: Rules engine | Entity model, ruleset packages, Starlark sandbox, event log; Little Wars as the first ruleset | Little Wars plays end to end and replays from the log |
-| M2: 5e combat | SRD combat on a grid: initiative, actions, conditions, a starter set of classes and monsters | One full 5e encounter runs on the table |
-| M3: Wargame core | Our measured-movement core: units, formations, facing, morale; the first period module | A full battle plays to a result |
-| M4: AI at the table | MCP endpoint, AI opponent and NPCs, Tier-A rulings logged with their reasons | An AI commands one side of a battle |
-| M5: Homebrew and simulation | Plain-English rule to tested patch; headless batch games and a balance report | A homebrew rule is drafted, tested, and simulated against its baseline |
+| M1: Draw together | A plain table with a grid by default; pens, arrows, shapes, text, erase, and per-seat undo on a shared map | Three browsers draw on one map, erase and undo their own work, and match after a server restart |
+| M2: Rules engine | Entity model, ruleset packages, Starlark sandbox; Little Wars as the first ruleset | Little Wars plays end to end and replays from the log |
+| M3: Sealed Orders | Nick's WeGo wargame, cut down to its first scenario: hidden orders and units, spotting, fire and shock, morale | A Sealed Orders battle plays to a result, and each side sees only what it has spotted |
+| M4: AI at the table | MCP endpoint and AI seats, with rulings logged with their reasons | An AI seat plays a full Sealed Orders battle against a human and sees only what its side has spotted |
+| M5: Planning table | Layers, private plans with a sealed reveal, timelines | Set when M5 is planned |
+| M6: Hosted rooms | Accounts, invite links, and hosting on a DigitalOcean droplet | The group plays on the droplet, and a stranger who finds it can do nothing |
 
-Little Wars comes before 5e on purpose: it is simple enough to prove the engine, the event log, and measured movement before the much larger SRD goes in.
+Later, not yet numbered: the tabletop kit, homebrew and simulation, and 5e combat. Little Wars comes before Sealed Orders on purpose: it is small enough to prove the engine, the event log, and measured movement first.
 
 ## Open questions
 
@@ -149,7 +150,7 @@ Little Wars comes before 5e on purpose: it is simple enough to prove the engine,
 - [x] Engine code license: AGPL-3.0, matching Conch; rules content CC-BY-4.0.
 - [x] Hosting for v1: a private group over Tailscale; no internet exposure or accounts yet.
 - [x] Client renderer: PixiJS for the 2D table.
-- [ ] First wargame module: measured miniatures (Napoleonic or ancients) or hex-and-counter WW2? Needed by M3.
-- [ ] Which SRD first: 5.1 (2014 rules) or 5.2 (2024 rules)? Needed by M2.
+- [x] First wargame module: Sealed Orders, WW2, measured movement (Nick's own ruleset, in its own repo). Needed by M3.
+- [ ] Which SRD first: 5.1 (2014 rules) or 5.2 (2024 rules)? Needed when 5e is scheduled.
 - [ ] Relationship to Conch: share the floor and approval primitives as a library, or run the table as a Conch channel mode?
 - [x] How map and token images are uploaded and stored: uploaded over HTTP and stored by content hash in the data directory ([ADR-003](adr/0003-client-server-protocol.md)).
