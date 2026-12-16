@@ -126,7 +126,9 @@ test("two players share a table, and it survives a restart", async ({ browser })
   // Player A places and moves a token; player B sees it move.
   await a.getByLabel("Token label").fill("Orc");
   await a.getByRole("button", { name: "Place at centre" }).click();
+  // Both wait: each page applies the event when its own copy arrives.
   await expect.poll(() => tokenNamed(b, "Orc")).not.toBeNull();
+  await expect.poll(() => tokenNamed(a, "Orc")).not.toBeNull();
   const placed = await tokenNamed(a, "Orc");
   if (!placed) throw new Error("A does not see the Orc");
 
