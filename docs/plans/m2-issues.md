@@ -1,10 +1,10 @@
-# M1 issue list (proposed)
+# M2 issue list (proposed)
 
-**Milestone:** M1: Rules engine
+**Milestone:** M2: Rules engine
 **Gate:** Little Wars plays end to end and replays from the log.
-**Revised:** 2026-12-13, after review. Dependencies are corrected, the action pipeline and Little Wars melee are split, and the gaps the review found have issues.
+**Revised:** 2026-12-13, after review. Dependencies are corrected, the action pipeline and Little Wars melee are split, and the gaps the review found have issues. Renumbered 2026-12-17: ADR-007 made the rules engine M2, after M1 (Draw together), so each issue says what it now builds on.
 
-These become GitHub issues with the `ready` label and the M1 milestone once Nick approves this list, ADR-004, ADR-005, and the [Little Wars adaptation](little-wars-adaptation.md). Each one is a single branch and PR. 🔒 marks an issue whose PR needs Nick's review before merge: it adds a dependency (ADR-000 item 2), touches dice, seat permissions, or visibility (item 6), or adds rules content (item 7).
+These become GitHub issues with the `ready` label and the M2 milestone once Nick approves this list, ADR-004, ADR-005, ADR-006, and the [Little Wars adaptation](little-wars-adaptation.md). Each one is a single branch and PR. 🔒 marks an issue whose PR needs Nick's review before merge: it adds a dependency (ADR-000 item 2), touches dice, seat permissions, or visibility (item 6), or adds rules content (item 7).
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
   13 --> 16[16 Replay view]
   14 --> 16
   12 --> 17[17 Headless play check]
-  15 --> 18[18 M1 gate end-to-end test]
+  15 --> 18[18 M2 gate end-to-end test]
   16 --> 18
 ```
 
@@ -78,7 +78,7 @@ Issues 1, 2 and 4 can start together once the ADRs are accepted. Issue 19 (docs)
 
 ## 4. Entities in the fold 🔒
 
-`internal/table` gains entities, game components, sides, the floor (a set of sides), and ADR-005's event types. Entity ids come from a creation counter in fold state. The fold checks structure only, not the package schema. `StateVersion` and `protocol.Version` bump. The protocol's `EventData`, the welcome `State`, and the visibility filter's `State` cover the new state, the TypeScript is regenerated, and `web/src/state.ts` handles the new event types so its exhaustiveness check still passes.
+`internal/table` gains entities, game components, sides, the floor (a set of sides), and ADR-005's event types. Entity ids come from a creation counter in fold state. The fold checks structure only, not the package schema. `StateVersion` (3 since M1's drawings) and `protocol.Version` (still 1) bump. The protocol's `EventData`, the welcome `State`, and the visibility filter's `State` cover the new state, the TypeScript is regenerated, and `web/src/state.ts` handles the new event types so its exhaustiveness check still passes.
 
 **Acceptance criteria**
 - Every new event type folds as ADR-005 describes, including `unset`, removal, and a change of side (tests).
@@ -92,7 +92,7 @@ Issues 1, 2 and 4 can start together once the ADRs are accepted. Issue 19 (docs)
 
 ## 5. Action pipeline: effects and commit
 
-The session loop runs `action.take` up to the script and back: args validated against the schema, the script run with ADR-005's reading, measuring and effect calls, effects applied to a working copy, every effect validated against the package schema, then one atomic batch of events headed by `action.resolved`, then `after_action` in the same transaction. Raises the intent size limit for `action.take` to 64 KiB, and sends each batch to each client as one frame.
+The session loop runs `action.take` up to the script and back: args validated against the schema, the script run with ADR-005's reading, measuring and effect calls, effects applied to a working copy, every effect validated against the package schema, then one atomic batch of events headed by `action.resolved`, then `after_action` in the same transaction. Gives `action.take` a 64 KiB size limit through the per-kind limit M1 added for `drawing.add`, and sends each batch to each client as one frame.
 
 **Acceptance criteria**
 - A script error, a step or time limit hit, or an invalid effect rejects the intent with `rule_error`, and nothing is logged (test).
@@ -116,13 +116,13 @@ Scripts roll through the session's dice source. Each roll is logged as `dice.rol
 
 ## 7. Floor and sides 🔒
 
-`authorize` checks that the acting seat's side is in the floor's set and that the action is allowed in the current phase, before any script runs. Adds `side.join` (one seat per side). Once a ruleset session has run `setup`, M0's `dice.roll` and `map.load` intents are refused.
+`authorize` checks that the acting seat's side is in the floor's set and that the action is allowed in the current phase, before any script runs. Adds `side.join` (one seat per side). Once a ruleset session has run `setup`, the `dice.roll` and `map.load` intents are refused. Token and drawing intents stay allowed.
 
 **Acceptance criteria**
 - An action from a side not in the floor, or in a phase it isn't allowed in, is rejected with `not_your_turn` or `illegal_action` before any script runs.
 - A floor holding both sides lets both act (test with a two-side floor, even though Little Wars never sets one).
 - A second seat can't join a side that's taken. A seat with no side can watch but not act.
-- `dice.roll` and `map.load` are refused in a ruleset session after setup and still work in M0 sessions.
+- `dice.roll` and `map.load` are refused in a ruleset session after setup and still work in sessions without a ruleset. Tokens and drawings work in both (test).
 
 **Depends on:** 5. 🔒 seat permissions.
 
@@ -134,7 +134,7 @@ Scripts roll through the session's dice source. Each roll is logged as `dice.rol
 - Session creation is atomic: a crash injected during setup leaves no session (test).
 - A session runs its pinned copy, not the built-in one, and a stored copy whose hash doesn't match is refused (test).
 - The welcome's catalogue lists sides, kinds and bases, game components, display metadata, and actions with their args schemas, phases and gestures, and the TypeScript types are regenerated.
-- Sessions without a ruleset still work exactly as in M0.
+- Sessions without a ruleset still work exactly as they do now, drawing included (the M0 and M1 gates pass).
 
 **Depends on:** 3, 7. 🔒 seat permissions.
 
@@ -184,18 +184,19 @@ Gun capture (the gun changes side), men crossing their own back line, Fight to a
 
 ## 13. Events endpoint 🔒
 
-`GET /api/sessions/{id}/events?after={seq}` returns the log in pages, folding as it filters: for the seat whose token the request carries, or the public view without one. The response includes the ruleset catalogue. After `game.ended`, any seat gets the unfiltered log.
+`GET /api/sessions/{id}/events?after={cursor}` returns the log in pages, with an opaque cursor (ADR-005, Log positions), folding as it filters: for the seat whose token the request carries, or the public view without one. The response includes the ruleset catalogue. After `game.ended`, any seat gets the unfiltered log.
 
 **Acceptance criteria**
 - The endpoint never returns the dice seed before the game ends (test, like the existing WebSocket seed test).
 - The filter sees real state for each event (test with a filter that depends on state).
 - Paging returns every event once, in order.
+- The cursor is opaque to clients: nothing in the client or the tests parses it.
 
 **Depends on:** 8. 🔒 visibility filter.
 
 ## 14. Client: entities and group moves
 
-The table draws entities from their bases, sides and display metadata, alongside M0's tokens. You can select one or many (click, shift-click, drag a box) and move them together with ghosts and a distance readout per man, through the `move` gesture. A floor and phase indicator, a side picker on joining, and a ruleset picker in the lobby.
+The table draws entities from their bases, sides and display metadata, between the drawings and the tokens. With the Move tool you can select one or many (click, shift-click, drag a box) and move them together with ghosts and a distance readout per man, through the `move` gesture. The other drawing tools keep working on a ruleset table. A floor and phase indicator, a side picker on joining, and a ruleset picker in the lobby.
 
 **Acceptance criteria**
 - The client reducer folds every new event type (Vitest).
@@ -237,9 +238,9 @@ A Go test plays about 10 seeded Little Wars games with a simple random policy (p
 
 **Depends on:** 12.
 
-## 18. M1 gate: end-to-end test
+## 18. M2 gate: end-to-end test
 
-A Playwright test with two browsers against a real `chartroomd`, extending M0's. No seed flag is added to the binary, so the test doesn't depend on where shots land.
+A Playwright test with two browsers against a real `chartroomd`, alongside the M0 and M1 gates and using `e2e/support.ts`. No seed flag is added to the binary, so the test doesn't depend on where shots land.
 
 **Acceptance criteria**
 - Both players create and join a Little Wars game from the lobby and take a side each.
@@ -252,7 +253,7 @@ A Playwright test with two browsers against a real `chartroomd`, extending M0's.
 
 ## 19. Docs
 
-Keep the docs in step with M1 as it lands: CLAUDE.md's Commands section (`make rulesets`, `chartroomd ruleset check`), ADR-001's layout (`internal/rules`, `rulesets/embed.go`) and dependency list, and the amendments ADR-005 records for ADR-002 and ADR-003.
+Keep the docs in step with M2 as it lands: CLAUDE.md's Commands section (`make rulesets`, `chartroomd ruleset check`, and the M2 gate in `make e2e`), ADR-001's layout (`internal/rules`, `rulesets/embed.go`) and dependency list, and the amendments ADR-005 records for ADR-002 and ADR-003.
 
 **Acceptance criteria**
 - Every command in CLAUDE.md works as written.

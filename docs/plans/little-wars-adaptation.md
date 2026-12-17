@@ -1,11 +1,11 @@
 # Little Wars on Chartroom: the adaptation (proposed)
 
-**For:** M1's first ruleset, `rulesets/little_wars`.
+**For:** M2 (Rules engine), the first ruleset, `rulesets/little_wars`.
 **Source:** H. G. Wells, *Little Wars* (1913), public domain ([Project Gutenberg #3691](https://www.gutenberg.org/ebooks/3691)), chapter III, "The Game".
 **License of our package:** CC-BY-4.0, with attribution to Wells. The rules text is public domain; our adaptation and its numbers are our own.
-**Revised:** 2026-12-13, after review against the Gutenberg text, with Nick's decisions on prisoners, cover and scope.
+**Revised:** 2026-12-13, after review against the Gutenberg text, with Nick's decisions on prisoners, cover and scope. Renumbered 2026-12-17: the rules engine is now M2 and Sealed Orders M3 (ADR-007).
 
-Wells's game is played on a floor with toy soldiers and spring-loaded cannons that fire wooden cylinders. A figure the shot knocks over is dead. Most of his rules are measured and counted, so they carry over exactly. Firing can't, so it needs a digital replacement, and that's the main decision here. A few other rules are simplified for M1, and each simplification is marked. Rules content is an ADR-000 sign-off item (7), so this document asks for sign-off on each adaptation.
+Wells's game is played on a floor with toy soldiers and spring-loaded cannons that fire wooden cylinders. A figure the shot knocks over is dead. Most of his rules are measured and counted, so they carry over exactly. Firing can't, so it needs a digital replacement, and that's the main decision here. A few other rules are simplified for M2, and each simplification is marked. Rules content is an ADR-000 sign-off item (7), so this document asks for sign-off on each adaptation.
 
 Quotes are from chapter III. "Wells:" is his rule. "Chartroom:" is what the package does.
 
@@ -35,13 +35,13 @@ Quotes are from chapter III. "Wells:" is his rule. "Chartroom:" is what the pack
 | Scoring | "100 for the victory, and 10 for every gun you hold or are in a position to take, 1½ for every cavalry-man, 1 for every infantry-man still alive and uncaptured, ½ for every man of yours prisoner in the hands of the enemy, and ½ for every prisoner you have taken" | The same, shown live and final in `game.ended`. A gun is "in a position to take" when none of its side is within 6 in and at least one of yours is. |
 | Draw | "If the battle is still undecided when both forces are reduced below fifteen men, the battle is drawn and the 100 points for victory are divided." For forces under 50 a side, "the minimum must be 10 a side." | The same, with the 100 points split 50 each. Our reading of the note is that the draw threshold drops to 10 for forces under 50 a side, so the default armies draw below 10 men each. |
 
-## Simplified for M1
+## Simplified for M2
 
 | Rule | Wells | Chartroom |
 | --- | --- | --- |
 | Prisoners | Prisoners are moved under escort, "one man within six inches of any number of prisoners up to seven"; they are freed if the escort is killed, and freed men must go back to their own back line to rearm. | Prisoners leave the table at once and are scored as prisoners. There is no escort, freeing or rearming (decision 8). |
 | Army size | Equal forces, or 150 points chosen in secret (infantry 1, cavalry 1½, gun 10). | Fixed presets, the same for both sides (decision 3). No custom army builder. |
-| Surrender | "Any isolated body may hoist the white flag and surrender at any time." | Not in M1. A player can still concede the game outside the rules. |
+| Surrender | "Any isolated body may hoist the white flag and surrender at any time." | Not in M2. A player can still concede the game outside the rules. |
 
 ## Decisions for sign-off
 
@@ -58,7 +58,7 @@ Wells has no dice in firing: the physical shot decides. Chartroom needs a model 
 
 Every roll is logged and labelled, such as "Gun 2, shot 3: scatter", and a `rule.noted` line says who fell.
 
-These numbers are a first guess at Wells's spring guns, which were accurate at a few feet and erratic across a room. They are exactly what M5's simulator is for. *Alternatives:* a straight hit-roll per target (simple, but it loses aiming and friendly fire), or a 5e-style area template (closer to his Kriegspiel shells, but not to the main game).
+These numbers are a first guess at Wells's spring guns, which were accurate at a few feet and erratic across a room. They are exactly what the simulator (homebrew and simulation, not yet scheduled) is for. *Alternatives:* a straight hit-roll per target (simple, but it loses aiming and friendly fire), or a 5e-style area template (closer to his Kriegspiel shells, but not to the main game).
 
 ### 2. Who chooses casualties
 
@@ -66,12 +66,12 @@ Wells: "the player who has just completed the move ... decides, when there is an
 
 ### 3. The table, cover, and the armies
 
-Wells's Country is a floor with books for hills and toy buildings, and he insists on cover: "too much cover is better than too little". Without it his guns "were altogether too predominant". M1 has no terrain engine (that arrives with Sealed Orders in M2).
+Wells's Country is a floor with books for hills and toy buildings, and he insists on cover: "too much cover is better than too little". Without it his guns "were altogether too predominant". M2 has no terrain engine (that arrives with Sealed Orders in M3).
 
 **Proposal:**
 - The table is 72 × 48 in (6 × 4 ft), with the back lines on the **short** edges, 72 in apart: six infantry moves. On the long edges they would be only 48 in apart, and cavalry could meet before any gun may fire.
 - **Buildings** are neutral pieces from the package: rectangles that men and guns can't enter and that stop a shot. They need no terrain engine, because they're entities like any other. Setup places them from a layout preset, and the host can pick one of a few layouts.
-- Hills, woods, rivers and line of sight wait for M2. The map image is decoration only.
+- Hills, woods, rivers and line of sight wait for M3. The map image is decoration only.
 - **Armies** are presets, the same for both sides. The default is Wells's recommended body for one gun on a 4 to 5 ft front: 22 infantry, 14 cavalry and 1 gun. A larger preset doubles it with 2 guns. Wells's 150-point army (60 infantry, 40 cavalry, 3 guns) would crowd this table at about 2.5 times his recommended density, so it isn't a preset.
 
 ### 4. "Within a move"
@@ -86,7 +86,7 @@ Wells: the first player places his men "along his back line", then the second pl
 
 A preset army is 37 to 74 figures. **Proposal:** the client lets you select many men (shift-click or drag a box) and move them together, as one `move_men` action. The server checks each man's own distance and spacing, so a block that's partly cavalry and partly infantry is limited by its infantry. Men who end in contact with the enemy stay where they are until the move ends.
 
-### 7. What's left out of M1
+### 7. What's left out of M2
 
 - Wells's per-move time limits ("about a minute ... for moving 30 men").
 - The Blow at the Rear and Defensive Game variants.

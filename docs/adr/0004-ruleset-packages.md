@@ -1,12 +1,12 @@
 # ADR-004: Ruleset package format, v1
 
 - **Status:** Proposed
-- **Date:** 2026-11-02, revised 2026-12-13 after review
+- **Date:** 2026-11-02, revised 2026-12-13 after review, renumbered 2026-12-17 (the rules engine is now M2, ADR-007)
 - **Decider:** Nick (Tier-H: new ADR; ruleset package format, ADR-000 item 4)
 
 ## Context
 
-DESIGN.md says every game, 5e included, is a ruleset package: a manifest, schemas, data, Starlark scripts, and tests. Every ruleset and every homebrew patch will be written against this format, so ADR-000 protects it. M1 needs it for Little Wars, the first ruleset, and its gate is that Little Wars plays end to end and replays from the log.
+DESIGN.md says every game, 5e included, is a ruleset package: a manifest, schemas, data, Starlark scripts, and tests. Every ruleset and every homebrew patch will be written against this format, so ADR-000 protects it. M2, the rules engine milestone, needs it for Little Wars, the first ruleset, and its gate is that Little Wars plays end to end and replays from the log.
 
 ADR-005 covers what scripts can do at runtime (the Starlark API). This ADR covers what a package is on disk, how the server loads it, how the client learns to display it, and how a session pins it.
 
@@ -44,7 +44,7 @@ rulesets/little_wars/
 - `format` is this ADR's version. `engine_api` is ADR-005's Starlark API version. The server refuses a package whose `format` or `engine_api` it doesn't know.
 - `name` matches `^[a-z][a-z0-9_]*$` and is unique on a server. `version` is semver.
 - `license` and `attribution` are required (invariant 6). Packages in this repo must use a license that DESIGN.md's content table allows.
-- `extends` names a parent package (for homebrew on top of the SRD). M1 accepts only `null`; how extension merges schemas and scripts is decided with M3 (5e) or M5, when a package first needs it.
+- `extends` names a parent package (for homebrew on top of the SRD). M2 accepts only `null`; how extension merges schemas and scripts is decided when a package first needs it (5e or homebrew, neither scheduled yet).
 
 ### Data format: JSON
 
@@ -118,7 +118,7 @@ The runner sets the seed in-process. No HTTP or WebSocket path can set a session
 
 ### Built-in packages and pinning
 
-- Packages under `rulesets/` are built into `chartroomd` with `go:embed`. `rulesets/embed.go` is engine code under AGPL-3.0, marked as such in its header, and the gofmt, vet and lint paths include it. It's added with the first package. No package is loaded from elsewhere in M1. Private imports and uploads come later, with their own ADR.
+- Packages under `rulesets/` are built into `chartroomd` with `go:embed`. `rulesets/embed.go` is engine code under AGPL-3.0, marked as such in its header, and the gofmt, vet and lint paths include it. It's added with the first package. No package is loaded from elsewhere in M2. Private imports and uploads come later, with their own ADR.
 - A package's **content hash** is the SHA-256 of its files, taken in sorted path order with each file's path and length. It changes when any file changes. `rulesets/.gitattributes` fixes line endings so a checkout on Windows can't change it.
 - When a session is created with a ruleset, the server stores the package's files in a `ruleset_packages` table keyed by hash, and the session's log records the name, version, and hash (ADR-005). The session then always runs that exact copy, even after the server ships a newer version. The server re-checks the hash whenever it loads a stored copy. Moving a session to a newer version is a later feature.
 - Replay needs neither the scripts nor the schema: the log holds every outcome, and each created entity carries its base and full components (ADR-005). Pinning matters for continuing a game consistently, not for replay.
@@ -133,10 +133,10 @@ The runner sets the seed in-process. No HTTP or WebSocket path can set a session
 - **YAML.** Friendlier to write by hand, but it needs a dependency, and its implicit typing (`no` becomes false, `1.10` becomes 1.1) is a real hazard for rules data. Deferred, not rejected.
 - **Data written in Starlark.** No new dependency and comments are allowed, but data stops being inspectable without running code, and DESIGN.md separates data from scripts.
 - **Full JSON Schema.** Too large to implement ourselves and too large to validate cheaply. The engine only needs typed fields, ranges, enums, and records.
-- **A component type for references to other entities.** Useful for links like "prisoner of" or a parent unit, but it needs rules for what happens when the target is removed. Nothing in M1 needs it, so it's left for a later `format`.
+- **A component type for references to other entities.** Useful for links like "prisoner of" or a parent unit, but it needs rules for what happens when the target is removed. Nothing in M2 needs it, so it's left for a later `format`.
 - **A client module per ruleset for display.** More flexible, but every ruleset would need TypeScript. Display metadata keeps the client agnostic to rulesets.
 - **Sessions referring to a package by name only.** Simpler, but upgrading the server would change the rules of games in progress.
-- **Packages as zip files.** Useful for sharing and uploads later. A plain directory diffs well in git, which is where M1's packages live.
+- **Packages as zip files.** Useful for sharing and uploads later. A plain directory diffs well in git, which is where M2's packages live.
 
 ## Consequences
 
@@ -145,4 +145,4 @@ The runner sets the seed in-process. No HTTP or WebSocket path can set a session
 - A new ruleset needs no client code unless it needs a gesture or display the format doesn't have yet.
 - Old sessions keep their own copy of the rules, at the cost of storing each used version once in the database.
 - `extends` is reserved but unusable until a later ADR defines merging.
-- Hidden information is not part of this format yet. M2 (Sealed Orders) adds a visibility key for kinds and components, with a `format` bump.
+- Hidden information is not part of this format yet. M3 (Sealed Orders) adds a visibility key for kinds and components, with a `format` bump.
