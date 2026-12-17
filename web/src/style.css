@@ -226,6 +226,29 @@ button[aria-pressed="true"] {
   border-bottom: 1px solid #000;
 }
 
+.toolbar .draw-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.toolbar input[type="color"] {
+  width: 2rem;
+  height: 1.8rem;
+  padding: 0;
+}
+
+.stage[data-tool]:not([data-tool="move"]) canvas {
+  cursor: crosshair;
+}
+
+.toolbar .draw-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--muted);
+}
+
 .toolbar .who {
   margin-left: auto;
   color: var(--muted);

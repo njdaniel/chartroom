@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EventData, KnownEvent, State } from "./protocol";
 import { applyEvent } from "./state";
 
-const empty: State = { session: "s_1", seq: 2, name: "Friday game", seats: {}, map: null, tokens: {}, rolls: [] };
+const empty: State = { session: "s_1", seq: 2, name: "Friday game", seats: {}, map: null, tokens: {}, rolls: [], drawings: [] };
 
 function ev<K extends keyof EventData>(seq: number, type: K, data: EventData[K], seat: string | null = "seat_1"): KnownEvent {
   return { v: 1, id: `e_${seq}`, session: "s_1", seq, at: "2026-11-02T00:00:00Z", seat, data_v: 1, type, data } as KnownEvent;
@@ -67,5 +67,31 @@ describe("applyEvent", () => {
     expect(applyEvent(s, placed)).toBe(s);
     expect(applyEvent(s, ev(2, "token.removed", { token_id: "t_1" }))).toBe(s);
     expect(applyEvent(s, ev(9, "token.removed", { token_id: "t_1" })).seq).toBe(9);
+  });
+
+  const pen = { kind: "pen", points: [[0, 0], [1, 1]], color: "#ffffff", width_in: 0.1 };
+  const drawn = (seq: number, id: string, seat = "seat_1") => ev(seq, "drawing.added", { drawing_id: id, cause: "draw", ...pen }, seat);
+
+  it("drawing.added adds a drawing in draw order, drawn by the event's seat", () => {
+    const s = applyEvent(applyEvent(empty, drawn(3, "d_1")), drawn(4, "d_2", "seat_2"));
+    expect(s.drawings).toEqual([
+      { id: "d_1", seat: "seat_1", order: 3, ...pen },
+      { id: "d_2", seat: "seat_2", order: 4, ...pen },
+    ]);
+    expect(empty.drawings).toEqual([]);
+  });
+
+  it("drawing.removed takes it off, and drawing.restored puts it back in its place", () => {
+    let s = applyEvent(applyEvent(applyEvent(empty, drawn(3, "d_1")), drawn(4, "d_2")), drawn(5, "d_3"));
+    s = applyEvent(s, ev(6, "drawing.removed", { drawing_id: "d_2", cause: "erase" }));
+    expect(s.drawings.map((d) => d.id)).toEqual(["d_1", "d_3"]);
+    const kept = { id: "d_2", seat: "seat_1", order: 4, ...pen };
+    s = applyEvent(s, ev(7, "drawing.restored", { drawing_id: "d_2", cause: "undo", drawing: kept }));
+    expect(s.drawings.map((d) => d.id)).toEqual(["d_1", "d_2", "d_3"]);
+  });
+
+  it("drawing.restored draws a drawing this client never saw", () => {
+    const kept = { id: "d_9", seat: "seat_2", order: 1, ...pen };
+    expect(applyEvent(empty, ev(3, "drawing.restored", { drawing_id: "d_9", cause: "redo", drawing: kept })).drawings).toEqual([kept]);
   });
 });

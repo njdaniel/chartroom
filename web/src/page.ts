@@ -5,7 +5,7 @@ import { Connection, type KeyValue, type Status } from "./connection";
 import { h, nameKey, storage } from "./dom";
 import { Panel } from "./panel";
 import type { IntentData, Seat, State } from "./protocol";
-import { TableView } from "./table";
+import { TableView, type Tool } from "./table";
 
 export async function showTable(root: HTMLElement, session: string): Promise<void> {
   const store: KeyValue = storage() ?? memoryStore();
@@ -16,7 +16,40 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
   const who = h("span", { class: "who" });
   const title = h("strong", {}, "");
   const rulerButton = h("button", { type: "button", "aria-pressed": "false", title: "Measure (or hold Shift and drag)" }, "Ruler");
-  const fitButton = h("button", { type: "button", title: "Fit the map to the window" }, "Fit");
+  const fitButton = h("button", { type: "button", title: "Fit the table to the window" }, "Fit");
+  const toolButtons: Record<Tool, HTMLButtonElement> = {
+    move: h("button", { type: "button", "aria-pressed": "true", title: "Move tokens and pan (M)" }, "Move"),
+    pen: h("button", { type: "button", "aria-pressed": "false", title: "Draw freehand (P)" }, "Pen"),
+    line: h("button", { type: "button", "aria-pressed": "false", title: "Straight line (L)" }, "Line"),
+    arrow: h("button", { type: "button", "aria-pressed": "false", title: "Arrow, drag from tail to head (A)" }, "Arrow"),
+    rect: h("button", { type: "button", "aria-pressed": "false", title: "Rectangle (R)" }, "Box"),
+    ellipse: h("button", { type: "button", "aria-pressed": "false", title: "Ellipse (E)" }, "Oval"),
+    text: h("button", { type: "button", "aria-pressed": "false", title: "Text note: click where it starts (T)" }, "Text"),
+    erase: h("button", { type: "button", "aria-pressed": "false", title: "Erase any drawing: click it, or drag across several (X)" }, "Erase"),
+  };
+  const toolKeys: Record<string, Tool> = { m: "move", p: "pen", l: "line", a: "arrow", r: "rect", e: "ellipse", t: "text", x: "erase" };
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const undoButton = h("button", { type: "button", title: `Undo your last drawing action (${mac ? "⌘Z" : "Ctrl+Z"})` }, "Undo");
+  const redoButton = h("button", { type: "button", title: `Redo (${mac ? "⇧⌘Z" : "Ctrl+Shift+Z or Ctrl+Y"})` }, "Redo");
+  const penColor = h("input", { type: "color", value: "#ffcc4d", "aria-label": "Drawing colour", title: "Drawing colour" });
+  const penWidth = h(
+    "select",
+    { "aria-label": "Line width", title: "Line width" },
+    h("option", { value: "0.05" }, "Thin"),
+    h("option", { value: "0.1", selected: "" }, "Medium"),
+    h("option", { value: "0.25" }, "Thick"),
+  );
+  const penFill = h("input", { type: "checkbox", "aria-label": "Fill boxes and ovals" });
+  const drawTools = h(
+    "span",
+    { class: "draw-tools", role: "group", "aria-label": "Drawing" },
+    ...Object.values(toolButtons),
+    penColor,
+    penWidth,
+    h("label", { title: "Fill boxes and ovals with a wash of the colour" }, penFill, " Fill"),
+    undoButton,
+    redoButton,
+  );
   const stage = h("div", { class: "stage" });
   const notice = h("div", { class: "notice", role: "status" });
   const sidebar = h("aside", { class: "panel" });
@@ -25,7 +58,7 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
     h(
       "div",
       { class: "table-page" },
-      h("header", { class: "toolbar" }, h("a", { href: "/" }, "Lobby"), title, rulerButton, fitButton, who, status),
+      h("header", { class: "toolbar" }, h("a", { href: "/" }, "Lobby"), title, drawTools, rulerButton, fitButton, who, status),
       stage,
       sidebar,
       notice,
@@ -46,14 +79,54 @@ export async function showTable(root: HTMLElement, session: string): Promise<voi
       view.setSelected(tokenId);
       panel.select(tokenId);
     },
+    draw: (shape) => act("drawing.add", shape),
+    askText: () => Promise.resolve(window.prompt("Text for the note (up to 500 characters)")),
+    erase: (drawingId) => act("drawing.erase", { drawing_id: drawingId }),
   });
+  // Undo and redo touch only your own drawing actions, and the server keeps
+  // the history, so they work after a reload (ADR-007). When there is
+  // nothing to undo, the server says so.
+  const undo = () => void act("drawing.undo", {});
+  const redo = () => void act("drawing.redo", {});
+  undoButton.addEventListener("click", undo);
+  redoButton.addEventListener("click", redo);
   const panel = new Panel({ act, notify: (m) => show(notice, m), centre: () => view.viewCentre() });
   sidebar.replaceWith(panel.el);
   await view.mount(stage);
 
+  const setTool = (tool: Tool) => {
+    view.tool = tool;
+    for (const [name, button] of Object.entries(toolButtons)) button.setAttribute("aria-pressed", String(name === tool));
+    stage.dataset["tool"] = tool;
+  };
+  for (const [name, button] of Object.entries(toolButtons)) button.addEventListener("click", () => setTool(name as Tool));
+  // Text size follows the line width: thin, medium and thick are 0.5, 1
+  // and 2 in tall.
+  const textSize: Record<string, number> = { "0.05": 0.5, "0.1": 1, "0.25": 2 };
+  const setPen = () => {
+    view.pen = { color: penColor.value, widthIn: Number(penWidth.value), fill: penFill.checked, textIn: textSize[penWidth.value] ?? 1 };
+  };
+  penColor.addEventListener("input", setPen);
+  penWidth.addEventListener("change", setPen);
+  penFill.addEventListener("change", setPen);
+  setPen();
+
   document.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
-    if (!typing && (e.key === "Delete" || e.key === "Backspace")) panel.removeSelected();
+    if (typing) return;
+    const cmd = mac ? e.metaKey : e.ctrlKey;
+    if (cmd && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) undo();
+      else if ((key === "z" && e.shiftKey) || (key === "y" && !mac)) redo();
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Delete" || e.key === "Backspace") panel.removeSelected();
+    else if (e.key === "Escape") setTool("move");
+    else if (toolKeys[e.key]) setTool(toolKeys[e.key] as Tool);
   });
 
   rulerButton.addEventListener("click", () => {

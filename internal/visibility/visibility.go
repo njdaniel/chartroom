@@ -3,7 +3,9 @@
 // server. Fog of war (M3) and AI seats (M4) add rules here rather than new
 // paths to the client.
 //
-// M0's only rule: no seat ever sees the session's dice seed.
+// M0's only rule: no seat ever sees the session's dice seed. M1 adds that
+// no seat sees removed drawings or anyone's undo history (ADR-007);
+// drawings on the table are public.
 package visibility
 
 import (
@@ -30,7 +32,8 @@ type Filter interface {
 type M0 struct{}
 
 // Event removes dice_seed from session.created and passes every other event
-// through unchanged. An event it cannot read is dropped, not passed.
+// through unchanged. Drawing events carry only public drawings: a removal
+// names an id, and a restore carries the drawing it puts back on the table. An event it cannot read is dropped, not passed.
 func (M0) Event(_ eventlog.SeatID, e eventlog.Event, _ *table.State) (eventlog.Event, bool) {
 	if e.Type != table.TypeSessionCreated {
 		return e, true
@@ -50,8 +53,8 @@ func (M0) Event(_ eventlog.SeatID, e eventlog.Event, _ *table.State) (eventlog.E
 	return e, true
 }
 
-// State copies everything but the dice seed and the roll counter, which
-// protocol.State has no fields for.
+// State copies everything but the dice seed, the roll counter, the removed
+// drawings and the undo histories, which protocol.State has no fields for.
 func (M0) State(_ eventlog.SeatID, st *table.State) protocol.State {
 	out := protocol.State{
 		Session: st.Session,
@@ -62,6 +65,9 @@ func (M0) State(_ eventlog.SeatID, st *table.State) protocol.State {
 		Rolls:   make([]table.Roll, len(st.Rolls)),
 	}
 	copy(out.Rolls, st.Rolls) // a roll's Terms never change once logged
+	// DrawingsInOrder builds a new slice; a drawing's Points never change
+	// once logged.
+	out.Drawings = st.DrawingsInOrder()
 	if st.Map != nil {
 		m := *st.Map
 		if m.Grid != nil {

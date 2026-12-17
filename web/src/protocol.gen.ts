@@ -9,6 +9,12 @@ export const KindTokenMove = "token.move";
 export const KindTokenRemove = "token.remove";
 export const KindDiceRoll = "dice.roll";
 
+// Drawing intent kinds (ADR-007).
+export const KindDrawingAdd = "drawing.add";
+export const KindDrawingErase = "drawing.erase";
+export const KindDrawingUndo = "drawing.undo";
+export const KindDrawingRedo = "drawing.redo";
+
 // Rejection codes, sent in rejected.code.
 export const CodeBadIntent = "bad_intent"; // malformed, or a value out of range
 export const CodeUnknownKind = "unknown_kind"; // not an intent kind this server knows
@@ -16,6 +22,9 @@ export const CodeForbidden = "forbidden"; // authorize refused it
 export const CodeNoToken = "unknown_token"; // token_id is not on the table
 export const CodeNoAsset = "unknown_asset"; // no uploaded image has that hash
 export const CodeBadDice = "bad_dice_expr"; // the dice expression does not parse or is out of range
+export const CodeNoDrawing = "unknown_drawing"; // drawing_id is not on the table
+export const CodeNothingToUndo = "nothing_to_undo"; // the seat has no drawing action left to undo
+export const CodeNothingToRedo = "nothing_to_redo"; // the seat has nothing undone to redo
 
 // From internal/protocol/messages.go.
 // Version is the protocol version in hello and welcome. A client with a
@@ -83,6 +92,50 @@ export interface DiceTerm {
   sides: number;
   results: number[];
 }
+
+export interface Drawing {
+  id: string;
+  seat: SeatID;
+  order: number;
+  kind: string;
+  points: number[][];
+  color: string;
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+}
+
+export interface DrawingAdded {
+  drawing_id: string;
+  kind: string;
+  points: number[][];
+  color: string;
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+  cause: string;
+}
+
+export interface DrawingErase {
+  drawing_id: string;
+}
+
+export type DrawingRedo = Record<string, never>;
+
+export interface DrawingRemoved {
+  drawing_id: string;
+  cause: string;
+}
+
+export interface DrawingRestored {
+  drawing_id: string;
+  cause: string;
+  drawing: Drawing;
+}
+
+export type DrawingUndo = Record<string, never>;
 
 export interface ErrorMessage {
   type: "error";
@@ -192,6 +245,16 @@ export interface SeatJoined {
   role: string;
 }
 
+export interface Shape {
+  kind: string;
+  points: number[][];
+  color: string;
+  width_in: number;
+  fill?: string;
+  text?: string;
+  size_in?: number;
+}
+
 export interface State {
   session: string;
   seq: number;
@@ -200,6 +263,7 @@ export interface State {
   map: MapLoaded | null;
   tokens: Record<string, Token>;
   rolls: Roll[];
+  drawings: Drawing[];
 }
 
 export interface Token {
@@ -265,6 +329,10 @@ export interface WelcomeMessage {
 /** Data for each intent kind. */
 export interface IntentData {
   "dice.roll": DiceRoll;
+  "drawing.add": Shape;
+  "drawing.erase": DrawingErase;
+  "drawing.redo": DrawingRedo;
+  "drawing.undo": DrawingUndo;
   "map.load": MapLoad;
   "token.move": TokenMove;
   "token.place": TokenPlace;
@@ -274,6 +342,9 @@ export interface IntentData {
 /** Data for each event type a client receives. */
 export interface EventData {
   "dice.rolled": DiceRolled;
+  "drawing.added": DrawingAdded;
+  "drawing.removed": DrawingRemoved;
+  "drawing.restored": DrawingRestored;
   "map.loaded": MapLoaded;
   "seat.joined": SeatJoined;
   "token.moved": TokenMoved;

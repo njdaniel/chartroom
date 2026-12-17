@@ -39,3 +39,6 @@ declare module "node:net" {
 }
 
 declare const process: { cwd(): string; env: Record<string, string | undefined> };
+
+// Only to hand Playwright an uploaded file's bytes.
+declare const Buffer: { from(data: string, encoding: "base64"): Uint8Array & { readonly length: number } };
